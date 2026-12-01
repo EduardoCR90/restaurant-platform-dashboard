@@ -666,7 +666,16 @@ describe('retry seguro del bootstrap', () => {
     const fetcher = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(new Response(null, { status: 404 }))
-      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '4' } }))
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 429,
+          headers: {
+            'Retry-After': '4',
+            'X-RateLimit-Remaining': '900',
+            'X-RateLimit-Reset': String(Math.floor(Date.now() / 1000) + 3600),
+          },
+        }),
+      )
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
     const wait = vi.fn<(ms: number) => Promise<void>>(async () => {});
     await githubManagement(configuration, fetcher, wait).dispatch(job.repository, {

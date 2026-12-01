@@ -109,7 +109,10 @@ function mappedStatus(response: Response, operation: 'read' | 'write') {
     status === 429 ||
     (status === 403 && (headers.has('retry-after') || headers.get('x-ratelimit-remaining') === '0'))
   ) {
-    const reset = Number(headers.get('x-ratelimit-reset')) * 1000 - Date.now();
+    const reset =
+      headers.get('x-ratelimit-remaining') === '0'
+        ? retryAfterMs(new Date(Number(headers.get('x-ratelimit-reset')) * 1000).toUTCString())
+        : 0;
     return new GithubManagementError('connection', true, false, status, Math.max(delay, reset));
   }
   if (status === 401) return new GithubManagementError('credentials', false, false, status);
