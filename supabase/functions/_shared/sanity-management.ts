@@ -154,10 +154,10 @@ export function sanityManagement(
     async listTokens(projectId: string) {
       return z.array(tokenMetadata).parse(await request('GET', `/projects/${projectId}/tokens`));
     },
-    async createDeveloperToken(projectId: string, label: string) {
+    async createEditorialToken(projectId: string, label: string) {
       try {
         return createdToken.parse(
-          await request('POST', `/projects/${projectId}/tokens`, { label, roleName: 'developer' }),
+          await request('POST', `/projects/${projectId}/tokens`, { label, roleName: 'editor' }),
         );
       } catch (error) {
         if (error instanceof z.ZodError)

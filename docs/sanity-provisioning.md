@@ -8,7 +8,7 @@ El flujo exclusivo de Super Admin crea una base editorial independiente para un 
 2. crea un proyecto en la organización Sanity configurada y persiste inmediatamente el ID real devuelto por el proveedor;
 3. libera el lease y queda en `awaiting_sanity_admin` hasta que el operador asigne al usuario esperado como Administrator;
 4. verifica desde Edge la identidad humana y los roles efectivos mediante `GET /v2025-07-11/access/project/{projectId}/users/{sanityUserId}?includeImpliedRoles=true`;
-5. crea el dataset público `production` y un token `developer` limitado al proyecto;
+5. crea el dataset público `production` y un token `editor` limitado al proyecto;
 6. cifra la credencial con AES-256-GCM y la vincula al UUID de integración;
 7. registra `restaurant_integrations` y continúa automáticamente con Astro en el flujo integral.
 
@@ -16,7 +16,7 @@ No crea Studio, repositorio Astro, despliegue, DNS, usuario cliente, membresía,
 
 El request parcial reutiliza las validaciones de restaurante e integración de `provisioningSpec` (contrato 1) y registra `content_contract=salitre-v1`. Al completarse, sus IDs/proyecto/dataset pueden incorporarse al plan completo de fase 5 sin convertir inputs del cliente en autoridad ni duplicar el modelo.
 
-La implementación usa la [Projects API oficial](https://www.sanity.io/docs/http-reference/projects-api) para proyecto, dataset y token, fijada a `v2021-06-07`. La identidad y membresía usan la [Access API oficial](https://www.sanity.io/docs/http-reference/access-api), fijada a `v2025-07-11`. Al ser un proyecto por restaurante, el token `developer` queda aislado a ese proyecto. El dataset es público para conservar la lectura estática actual; el token nunca se usa ni se entrega en el navegador.
+La implementación usa la [Projects API oficial](https://www.sanity.io/docs/http-reference/projects-api) para proyecto, dataset y token, fijada a `v2021-06-07`. La identidad y membresía usan la [Access API oficial](https://www.sanity.io/docs/http-reference/access-api), fijada a `v2025-07-11`. Al ser un proyecto por restaurante, el token `editor` queda aislado a ese proyecto. El dataset es público para conservar la lectura estática actual; el token nunca se usa ni se entrega en el navegador.
 
 ## Seguridad e idempotencia
 
@@ -36,7 +36,7 @@ Proyecto, organización y nombre se vuelven a comprobar antes de aceptar el recu
 
 En **Supabase → Edge Functions → Secrets**, configura:
 
-- `SANITY_PROVISIONER_TOKEN`: token de cuenta/organización con capacidad para crear proyectos y, en ellos, administrar datasets y tokens. No reutilices un token editorial de restaurante.
+- `SANITY_PROVISIONER_TOKEN`: token de organización con permiso para crear proyectos y, en los proyectos gestionados, leer sus datos y miembros (`sanity.project.members.read`) y gestionar datasets y tokens. No reutilices un token editorial de restaurante.
 - `SANITY_PROVISIONING_ORGANIZATION_ID`: organización propietaria de los proyectos.
 - `SANITY_EXPECTED_ADMIN_USER_ID`: ID estable del usuario de Sanity que debe quedar asignado al proyecto; se obtiene del perfil/Management API, no es el email ni un valor enviado por el dashboard.
 - `APP_INTEGRATION_CREDENTIAL_ACTIVE_KEY=v1`.
@@ -52,7 +52,13 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'
 
 No pongas estos valores en Vercel, GitHub, `.env` versionados o el chat. `SUPABASE_ACCESS_TOKEN` solo despliega las funciones; no sustituye las credenciales anteriores. Sin ellas, el endpoint falla antes de crear la fila o llamar a Sanity. `status` continúa disponible para trabajos ya registrados.
 
-La credencial de gestión debe pertenecer a un usuario con permisos suficientes en la organización. Los límites de proyectos, roles y facturación dependen del plan de Sanity. El flujo solicita el rol `developer`; su disponibilidad y coste dependen del plan, y deja que Sanity envíe su notificación administrativa normal al crear el token. Una denegación de permisos o cuota se registra como categoría segura y requiere corregir la cuenta/plan antes de un `retry` explícito.
+### Access Manager y planes
+
+La asignación de Administrator se hace en Sanity Manage. El backend usa el mismo `SANITY_PROVISIONER_TOKEN` para la Projects API y para el `GET` de Users de la Access API. La lectura de miembros verifica al usuario y su rol en el proyecto exacto. El flujo no llama a endpoints para asignar roles ni necesita un segundo token con el rol Access Manager. Si el token de organización no puede leer miembros, la verificación falla sin avanzar.
+
+La [referencia de creación de tokens](https://www.sanity.io/docs/http-reference/projects-api) documenta `editor` entre los roles admitidos para **tokens de proyecto** en Free. Es distinto del rol Editor para **personas**, que figura en Growth y Enterprise. El token editorial solo necesita leer borradores y publicaciones, escribir documentos y subir imágenes. `developer` añade permisos de gestión que ese token no utiliza. Los tokens ya emitidos quedan vinculados a su integración, con el mismo identificador y cifrado.
+
+Growth admite el rol humano Administrator, datasets y tokens de proyecto. Un dataset público también es compatible con Free. Cada proyecto está sujeto a su plan y cuota. La [prueba de Growth](https://www.sanity.io/docs/platform-management/growth-plan-trial) baja a Free si no se contrata la ampliación; comprueba el plan y los permisos efectivos del token ya emitido después del cambio. La compatibilidad documentada del rol `editor` no confirma cómo Sanity tratará un token `developer` existente tras esa bajada. No revoques ni rotes credenciales basándote únicamente en el nombre del rol o del secreto.
 
 ## Operación y recuperación
 
@@ -82,4 +88,4 @@ El conflicto observado quedó confirmado: Sanity creó `lvtvr3ef`, pero el contr
 2. Aplica `202611030001_hybrid_sanity_admin.sql`.
 3. Despliega `sanity-provisioning` y `restaurant-provisioning` con el workflow existente.
 4. Para la solicitud fallida de Abre Tu Corazón, ejecuta primero el inventario de solo lectura y usa la reconciliación solo después de validar el proyecto en Sanity Manage.
-5. Asigna el usuario esperado como Administrator, pulsa **Verificar y continuar** y observa que el mismo flujo pasa a dataset, credencial Developer y Astro.
+5. Asigna el usuario esperado como Administrator, pulsa **Verificar y continuar** y observa que el mismo flujo pasa a dataset, credencial Editor y Astro.
