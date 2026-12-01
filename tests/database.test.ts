@@ -59,6 +59,10 @@ describe('RLS real en PostgreSQL aislado (PGlite)', () => {
     });
   });
   it('owner y manager no pueden editar el restaurante ajeno ni leer sus invitaciones', async () => {
+    await db.query(
+      "insert into public.restaurant_invitations(restaurant_id,email,role,invited_by) values($1,'guest@example.test','restaurant_staff',$2)",
+      [b, admin],
+    );
     for (const user of [owner, manager]) {
       await asUser(user, async () => {
         expect(
@@ -66,9 +70,12 @@ describe('RLS real en PostgreSQL aislado (PGlite)', () => {
             .rows,
         ).toEqual([]);
       });
-      await expect(
-        asUser(user, () => select('select * from public.restaurant_invitations')),
-      ).rejects.toThrow(/permission denied/);
+      await asUser(user, async () => {
+        expect(
+          (await select(`select id from public.restaurant_invitations where restaurant_id='${b}'`))
+            .rows,
+        ).toEqual([]);
+      });
       await expect(
         asUser(user, () => select(`select public.authorize_content('${b}')`)),
       ).rejects.toThrow(/Forbidden/);

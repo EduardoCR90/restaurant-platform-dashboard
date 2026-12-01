@@ -685,14 +685,14 @@ test('un cliente crea, edita y publica la primera historia desde un dataset vac�
 
   await page.goto('/content/story/restaurant-story');
   await expect(page.getByText('Nuevo · sin guardar')).toBeVisible();
-  await page.getByLabel('Título').fill('Nuestra historia');
-  await page.getByLabel('Historia').fill('Texto inicial');
-  await page.getByLabel('Filosofía').fill('Cocina local');
-  await page.getByLabel('Chef').fill('Chef de prueba');
-  await page.getByLabel('Biografía').fill('Biografía de prueba');
+  await page.getByRole('textbox', { name: 'Título *', exact: true }).fill('Nuestra historia');
+  await page.getByRole('textbox', { name: 'Historia *', exact: true }).fill('Texto inicial');
+  await page.getByRole('textbox', { name: 'Filosofía *', exact: true }).fill('Cocina local');
+  await page.getByRole('textbox', { name: 'Chef *', exact: true }).fill('Chef de prueba');
+  await page.getByRole('textbox', { name: 'Biografía *', exact: true }).fill('Biografía de prueba');
   await page.getByRole('button', { name: 'Guardar borrador' }).click();
   await expect(page.getByText('Borrador guardado. Todavía no se ha publicado.')).toBeVisible();
-  await page.getByLabel('Historia').fill('Texto editado');
+  await page.getByRole('textbox', { name: 'Historia *', exact: true }).fill('Texto editado');
   await page.getByRole('button', { name: 'Guardar borrador' }).click();
   await expect(page.getByRole('button', { name: 'Publicar cambios' })).toBeEnabled();
   page.once('dialog', (dialog) => void dialog.accept());
