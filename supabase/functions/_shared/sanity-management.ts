@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { HttpError } from '../../../shared/editor-service.ts';
 import type { SanityProvisioningErrorCode } from '../../../shared/sanity-provisioning.ts';
+import {
+  provisioningBackoff,
+  retryAfterMs,
+  type ProvisioningSleep,
+} from './provisioning-backoff.ts';
 import type { EnvironmentReader } from './environment.ts';
 
 const project = z.object({
@@ -31,6 +36,7 @@ export class SanityManagementError extends Error {
     public readonly retryable: boolean,
     public readonly ambiguous = false,
     public readonly diagnostic?: 'incomplete_admin_response',
+    public readonly delay = 0,
   ) {
     super('Sanity management request failed');
   }
@@ -48,13 +54,20 @@ export function sanityProvisioningConfiguration(env: EnvironmentReader) {
   return Object.freeze({ token, organizationId, expectedAdministratorId });
 }
 
-function classified(status: number) {
-  if (status === 401) return new SanityManagementError('credentials', true);
-  if (status === 403) return new SanityManagementError('permissions', true);
-  if (status === 402 || status === 422) return new SanityManagementError('billing_or_quota', true);
+function classified(response: Response, method: string) {
+  const { status } = response;
+  if (status === 401) return new SanityManagementError('credentials', false);
+  if (status === 403) return new SanityManagementError('permissions', false);
+  if (status === 402 || status === 422) return new SanityManagementError('billing_or_quota', false);
   if (status === 409) return new SanityManagementError('provider_conflict', false);
   if (status === 408 || status === 429 || status >= 500)
-    return new SanityManagementError('connection', true);
+    return new SanityManagementError(
+      'connection',
+      true,
+      method !== 'GET' && status !== 429,
+      undefined,
+      retryAfterMs(response.headers.get('retry-after')),
+    );
   return new SanityManagementError('provider_response', false);
 }
 
@@ -63,10 +76,11 @@ export type SanityManagement = ReturnType<typeof sanityManagement>;
 export function sanityManagement(
   configuration: { token: string; organizationId: string; expectedAdministratorId: string },
   fetcher: typeof fetch = fetch,
+  wait?: ProvisioningSleep,
 ) {
   const projectsBase = 'https://api.sanity.io/v2021-06-07';
   const accessBase = 'https://api.sanity.io/v2025-07-11';
-  async function request(
+  async function requestOnce(
     method: string,
     path: string,
     body?: unknown,
@@ -83,19 +97,29 @@ export function sanityManagement(
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(method === 'GET' ? 5000 : 15_000),
+        redirect: 'error',
       });
     } catch {
-      throw new SanityManagementError('connection', true, method === 'POST');
+      throw new SanityManagementError('connection', true, method !== 'GET');
     }
     if (allowNotFound && response.status === 404) return null;
-    if (!response.ok) throw classified(response.status);
+    if (!response.ok) throw classified(response, method);
     try {
       return (await response.json()) as unknown;
     } catch {
       throw new SanityManagementError('provider_response', false, method === 'POST');
     }
   }
+  const request = (...args: Parameters<typeof requestOnce>) =>
+    provisioningBackoff(
+      () => requestOnce(...args),
+      (error) =>
+        error instanceof SanityManagementError && error.retryable && !error.ambiguous
+          ? error.delay
+          : null,
+      wait,
+    );
   return Object.freeze({
     organizationId: configuration.organizationId,
     expectedAdministratorId: configuration.expectedAdministratorId,
@@ -162,7 +186,10 @@ export function sanityManagement(
       } catch (error) {
         if (error instanceof z.ZodError)
           throw new SanityManagementError('credential_ambiguous', false, true);
-        if (error instanceof SanityManagementError && error.ambiguous)
+        if (
+          error instanceof SanityManagementError &&
+          (error.ambiguous || error.code === 'provider_conflict')
+        )
           throw new SanityManagementError('credential_ambiguous', false, true);
         throw error;
       }

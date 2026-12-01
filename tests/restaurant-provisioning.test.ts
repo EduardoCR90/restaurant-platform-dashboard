@@ -6,6 +6,7 @@ import {
 } from '../shared/restaurant-provisioning';
 import { restaurantProvisioningIdentity } from '../supabase/functions/_shared/restaurant-provisioning-request';
 import {
+  RestaurantProvisioningStepError,
   runRestaurantProvisioning,
   type RestaurantProvisioningStore,
 } from '../supabase/functions/_shared/restaurant-provisioning-service';
@@ -287,4 +288,24 @@ describe('complete restaurant provisioning', () => {
     });
     expect(sanityCall).toHaveBeenCalledWith('status', failed);
   });
+});
+
+it('reconcilia un hijo tras perder la respuesta de inicio sin repetir la operación', async () => {
+  const sanityCall = vi
+    .fn()
+    .mockRejectedValueOnce(new RestaurantProvisioningStepError('sanity', true))
+    .mockResolvedValueOnce(sanity);
+  const database = store();
+  const result = await runRestaurantProvisioning(
+    { execute: true, leaseToken: id('9'), job },
+    'start',
+    {
+      children: { sanity: sanityCall, astro: vi.fn(async () => astro) },
+      assignment: { ensure: vi.fn() },
+      store: database,
+      readiness: { sanity: true, astro: true, invitations: true },
+    },
+  );
+  expect(sanityCall.mock.calls.map(([operation]) => operation)).toEqual(['start', 'status']);
+  expect(result).toMatchObject({ status: 'awaiting', stage: 'astro' });
 });

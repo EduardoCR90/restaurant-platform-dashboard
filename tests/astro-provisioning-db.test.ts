@@ -36,6 +36,7 @@ beforeAll(async () => {
     '202611020001_restaurant_provisioning.sql',
     '202611030001_hybrid_sanity_admin.sql',
     '202611050001_astro_hybrid_sanity_evidence.sql',
+    '20261201141022_provisioning_stability.sql',
   ])
     await db.exec(await readFile(`supabase/migrations/${migration}`, 'utf8'));
   await db.exec(`insert into auth.users values('${admin}'),('${owner}'),('${suspendedAdmin}');
@@ -173,6 +174,24 @@ describe('Astro provisioning persistence and isolation', () => {
       [admin, request, lease],
     );
     expect(waiting.rows[0].result).toMatchObject({ stage: 'initialization_dispatched' });
+    await expect(claim('retry', { request_id: request })).resolves.toMatchObject({
+      execute: false,
+    });
+    await db.exec('alter table public.astro_provisioning_jobs disable trigger user');
+    await db.query(
+      "update public.astro_provisioning_jobs set updated_at=now()-interval '13 minutes' where request_id=$1",
+      [request],
+    );
+    await db.exec('alter table public.astro_provisioning_jobs enable trigger user');
+    const expired = await db.query<{ result: Claim['job'] }>(
+      'select public.admin_get_astro_provisioning($1,$2) as result',
+      [admin, request],
+    );
+    expect(expired.rows[0].result).toMatchObject({
+      status: 'failed',
+      error_code: 'dispatch',
+      retryable: true,
+    });
     const retry = await claim('retry', { request_id: request });
     expect(retry.job).toMatchObject({ stage: 'initialization_dispatched', attempt_count: 2 });
     await db.query('select public.admin_await_astro_callback($1,$2,$3)', [
@@ -189,14 +208,33 @@ describe('Astro provisioning persistence and isolation', () => {
         '2'.repeat(64),
       ]),
     ).rejects.toThrow(/identity mismatch/);
-    const confirmed = await db.query<{ result: Claim }>(
-      'select public.admin_confirm_astro_source($1,$2,$3,$4,$5) as result',
-      [request, 'TestOwner/nuevo-restaurante-restaurant', '987654', '1'.repeat(40), '2'.repeat(64)],
-    );
+    const evidence = [
+      request,
+      'TestOwner/nuevo-restaurante-restaurant',
+      '987654',
+      '1'.repeat(40),
+      '2'.repeat(64),
+    ];
+    const confirm = (lease: string) =>
+      db.query<{ result: Claim }>(
+        'select public.admin_confirm_astro_source_with_lease($1,$2,$3,$4,$5,$6) as result',
+        [...evidence, lease],
+      );
+    const confirmed = await confirm(id(98));
     expect(confirmed.rows[0].result).toMatchObject({
       execute: true,
+      lease_token: id(98),
       job: { stage: 'source_ready' },
     });
+    const afterLostResponse = await confirm(id(98));
+    expect(afterLostResponse.rows[0].result).toEqual(confirmed.rows[0].result);
+    const concurrentCallback = await confirm(id(99));
+    expect(concurrentCallback.rows[0].result).toMatchObject({ execute: false, lease_token: null });
+    const lateAcknowledgement = await db.query<{ result: Claim['job'] }>(
+      'select public.admin_await_astro_callback($1,$2,$3) as result',
+      [admin, request, retry.lease_token],
+    );
+    expect(lateAcknowledgement.rows[0].result).toMatchObject({ stage: 'source_ready' });
   });
 
   it('registers deployment, desired version and modules atomically without activating the restaurant', async () => {

@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import type { AstroProvisioningErrorCode } from '../../../shared/astro-provisioning.ts';
 import { HttpError } from '../../../shared/editor-service.ts';
+import {
+  provisioningBackoff,
+  retryAfterMs,
+  type ProvisioningSleep,
+} from './provisioning-backoff.ts';
 import type { EnvironmentReader } from './environment.ts';
 
 const repositoryName = z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/);
@@ -62,6 +67,8 @@ export class GithubManagementError extends Error {
     readonly code: AstroProvisioningErrorCode,
     readonly retryable: boolean,
     readonly ambiguous = false,
+    readonly status?: number,
+    readonly delay = 0,
   ) {
     super(code);
   }
@@ -95,19 +102,26 @@ export function githubProvisioningConfiguration(env: EnvironmentReader) {
   return { token, owner, templateRepository, templateRepositoryId, workflow, visibility };
 }
 
-function mappedStatus(status: number, operation: 'read' | 'write') {
-  if (status === 401) return new GithubManagementError('credentials', false);
-  if (status === 403) return new GithubManagementError('permissions', false);
-  if (status === 422 || status === 429)
-    return new GithubManagementError(
-      status === 422 ? 'repository_conflict' : 'billing_or_quota',
-      false,
-    );
-  if (status >= 500) return new GithubManagementError('connection', true, operation === 'write');
-  return new GithubManagementError(
-    operation === 'write' ? 'provider_response' : 'connection',
-    false,
-  );
+function mappedStatus(response: Response, operation: 'read' | 'write') {
+  const { status, headers } = response;
+  const delay = retryAfterMs(headers.get('retry-after'));
+  if (
+    status === 429 ||
+    (status === 403 && (headers.has('retry-after') || headers.get('x-ratelimit-remaining') === '0'))
+  ) {
+    const reset =
+      headers.get('x-ratelimit-remaining') === '0'
+        ? retryAfterMs(new Date(Number(headers.get('x-ratelimit-reset')) * 1000).toUTCString())
+        : 0;
+    return new GithubManagementError('connection', true, false, status, Math.max(delay, reset));
+  }
+  if (status === 401) return new GithubManagementError('credentials', false, false, status);
+  if (status === 403) return new GithubManagementError('permissions', false, false, status);
+  if (status === 409 || status === 422)
+    return new GithubManagementError('repository_conflict', false, false, status);
+  if (status === 408 || status >= 500)
+    return new GithubManagementError('connection', true, operation === 'write', status, delay);
+  return new GithubManagementError('provider_response', false, false, status);
 }
 
 function asRepository(input: unknown): GithubRepository {
@@ -128,8 +142,9 @@ function asRepository(input: unknown): GithubRepository {
 export function githubManagement(
   configuration: ReturnType<typeof githubProvisioningConfiguration>,
   fetcher: typeof fetch = fetch,
+  wait?: ProvisioningSleep,
 ): GithubManagement {
-  const call = async (
+  const callOnce = async (
     path: string,
     options: RequestInit = {},
     allowed: number[] = [200],
@@ -145,13 +160,13 @@ export function githubManagement(
           'X-GitHub-Api-Version': '2022-11-28',
           ...(options.headers || {}),
         },
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(operation === 'read' ? 5000 : 15000),
         redirect: 'error',
       });
     } catch {
       throw new GithubManagementError('connection', true, operation === 'write');
     }
-    if (!allowed.includes(response.status)) throw mappedStatus(response.status, operation);
+    if (!allowed.includes(response.status)) throw mappedStatus(response, operation);
     if (response.status === 404) return null;
     if (response.status === 204) return null;
     try {
@@ -160,6 +175,25 @@ export function githubManagement(
       throw new GithubManagementError('provider_response', false, operation === 'write');
     }
   };
+  const transient = (error: unknown) =>
+    error instanceof GithubManagementError && error.retryable && !error.ambiguous
+      ? error.delay
+      : null;
+  const call = (
+    path: string,
+    options: RequestInit = {},
+    allowed = [200],
+    operation: 'read' | 'write' = 'read',
+  ) =>
+    provisioningBackoff(
+      () => callOnce(path, options, allowed, operation),
+      (error) =>
+        operation === 'read' ||
+        (error instanceof GithubManagementError && (error.status === 429 || error.status === 403))
+          ? transient(error)
+          : null,
+      wait,
+    );
   const repoPath = (repository: string) => `/repos/${repositoryName.parse(repository)}`;
   const getRepository = async (repository: string) => {
     const result = await call(repoPath(repository), {}, [200, 404]);
@@ -203,9 +237,13 @@ export function githubManagement(
       return asRepository(result);
     },
     async dispatch(repository, inputs) {
-      try {
-        await call(
-          `${repoPath(repository)}/actions/workflows/${encodeURIComponent(configuration.workflow)}/dispatches`,
+      const bootstrap = typeof inputs.request_id === 'string';
+      const repo = repoPath(repository);
+      const workflow = encodeURIComponent(configuration.workflow);
+      const path = `${repo}/actions/workflows/${workflow}/dispatches`;
+      const send = () =>
+        callOnce(
+          path,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -214,13 +252,32 @@ export function githubManagement(
           [204],
           'write',
         );
+      try {
+        if (bootstrap) {
+          await provisioningBackoff(
+            send,
+            (error) =>
+              error instanceof GithubManagementError && error.status === 404 ? 0 : transient(error),
+            wait,
+            [1000, 3000, 7000, 14000],
+            30_000,
+          );
+        } else {
+          await send();
+        }
       } catch (error) {
-        if (
-          error instanceof GithubManagementError &&
-          ['credentials', 'permissions'].includes(error.code)
-        )
-          throw error;
-        throw new GithubManagementError('dispatch', true);
+        if (!(error instanceof GithubManagementError) || !bootstrap) throw error;
+        if (error.status === 404) {
+          const file = await call(
+            `${repo}/contents/.github/workflows/${workflow}?ref=main`,
+            {},
+            [200, 404],
+          );
+          throw new GithubManagementError('dispatch', file !== null);
+        }
+        if (error.status === 422) throw new GithubManagementError('dispatch', false);
+        // Timeout or 5xx may mean the workflow was accepted. Let its signed callback settle the job.
+        throw error;
       }
     },
     async readFile(repository, path, ref) {
@@ -253,9 +310,16 @@ export function githubManagement(
           )
             throw error;
         }
-        current = await pages(repository);
+        current = await provisioningBackoff(
+          async () => {
+            const registered = await pages(repository);
+            if (!registered) throw new GithubManagementError('pages', true);
+            return registered;
+          },
+          transient,
+          wait,
+        );
       }
-      if (!current) throw new GithubManagementError('pages', true);
       return { url: current.html_url };
     },
   };

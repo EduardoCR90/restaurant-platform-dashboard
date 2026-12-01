@@ -1,3 +1,4 @@
+import { provisioningBackoff } from './provisioning-backoff.ts';
 import { z } from 'zod';
 import {
   astroProvisioningJob,
@@ -30,7 +31,7 @@ export type AstroProvisioningStore = {
 };
 
 export class AstroProvisioningDatabaseError extends Error {
-  constructor() {
+  constructor(readonly retryable = true) {
     super('Astro provisioning state unavailable');
   }
 }
@@ -114,9 +115,19 @@ async function ensureRepository(
       );
       source = 'generated';
     } catch (error) {
-      if (!(error instanceof GithubManagementError) || !error.ambiguous) throw error;
-      repository = await github.getRepository(job.repository);
-      if (!repository) throw error;
+      if (
+        !(error instanceof GithubManagementError) ||
+        (!error.ambiguous && error.code !== 'repository_conflict')
+      )
+        throw error;
+      repository = await provisioningBackoff(
+        async () => {
+          const existing = await github.getRepository(job.repository);
+          if (!existing) throw error;
+          return existing;
+        },
+        (failure) => (failure === error && error.ambiguous ? 0 : null),
+      );
       source = 'ambiguous_write_recovery';
     }
   }
@@ -136,6 +147,10 @@ export async function runAstroProvisioning(
   if (!claim.execute) return claim.job;
   if (!claim.leaseToken) throw new Error('Missing provisioning lease');
   let job = astroProvisioningJob.parse(claim.job);
+  const persist = <T>(write: () => Promise<T>) =>
+    provisioningBackoff(write, (error) =>
+      error instanceof AstroProvisioningDatabaseError && error.retryable ? 0 : null,
+    );
   try {
     const specification = await encodedSpecification(instanceSpec(job, dependencies.endpoints));
     if (job.specification_hash && job.specification_hash !== specification.hash)
@@ -146,24 +161,30 @@ export async function runAstroProvisioning(
         dependencies.github,
         dependencies.observeRepositoryValidation,
       );
-      job = await dependencies.store.checkpoint('repository_created', {
-        repositoryId: repository.id,
-        specificationHash: specification.hash,
-      });
+      job = await persist(() =>
+        dependencies.store.checkpoint('repository_created', {
+          repositoryId: repository.id,
+          specificationHash: specification.hash,
+        }),
+      );
     }
     if (job.stage === 'repository_created' || job.stage === 'initialization_dispatched') {
-      await dependencies.github.dispatch(job.repository, {
-        request_id: job.request_id,
-        specification_b64: specification.base64url,
-        specification_hash: specification.hash,
-      });
-      return dependencies.store.awaitCallback();
+      try {
+        await dependencies.github.dispatch(job.repository, {
+          request_id: job.request_id,
+          specification_b64: specification.base64url,
+          specification_hash: specification.hash,
+        });
+      } catch (error) {
+        if (!(error instanceof GithubManagementError) || !error.ambiguous) throw error;
+      }
+      return await persist(() => dependencies.store.awaitCallback());
     }
     if (job.stage === 'source_ready') {
       const pages = await dependencies.github.enablePages(job.repository);
       if (new URL(pages.url).href !== new URL(job.site_url).href)
         throw new GithubManagementError('pages', false, true);
-      return dependencies.store.complete({ pagesUrl: pages.url });
+      return await persist(() => dependencies.store.complete({ pagesUrl: pages.url }));
     }
     throw new GithubManagementError('provider_response', false);
   } catch (error) {
@@ -171,7 +192,7 @@ export async function runAstroProvisioning(
       error instanceof GithubManagementError
         ? error
         : error instanceof AstroProvisioningDatabaseError
-          ? new GithubManagementError('database', true)
+          ? new GithubManagementError('database', error.retryable)
           : new GithubManagementError(
               'provider_response',
               false,
@@ -212,7 +233,11 @@ export async function verifyProvisionedSource(
   github: GithubManagement,
 ) {
   const job = astroProvisioningJob.parse(jobInput);
-  if (job.stage !== 'initialization_dispatched' && job.stage !== 'source_ready')
+  if (
+    !['repository_created', 'initialization_dispatched', 'source_ready', 'completed'].includes(
+      job.stage,
+    )
+  )
     throw new GithubManagementError('manifest', false);
   const bytes = await github.readFile(job.repository, 'instance.manifest.json', input.sourceCommit);
   if ((await sha256(bytes)) !== input.manifestHash)

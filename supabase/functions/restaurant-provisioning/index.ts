@@ -11,6 +11,10 @@ import { sanityProvisioningJob } from '../../../shared/sanity-provisioning.ts';
 import { HttpError } from '../../../shared/editor-service.ts';
 import { authenticate } from '../_shared/auth.ts';
 import { adminSupabaseConfiguration } from '../_shared/environment.ts';
+import {
+  isTemporaryProvisioningDatabaseError,
+  provisioningBackoff,
+} from '../_shared/provisioning-backoff.ts';
 import { handler, limitedJson } from '../_shared/http.ts';
 import { restaurantProvisioningIdentity } from '../_shared/restaurant-provisioning-request.ts';
 import {
@@ -52,8 +56,12 @@ function store(
   lease: string,
 ): RestaurantProvisioningStore {
   const call = async (name: string, payload: Record<string, unknown>) => {
-    const { data, error } = await admin.rpc(name, payload);
-    if (error || !data) databaseFailure();
+    const { data, error, status } = await admin.rpc(name, payload);
+    if (error || !data)
+      throw new HttpError(
+        isTemporaryProvisioningDatabaseError(error, status) ? 503 : 409,
+        'No se pudo confirmar el checkpoint del alta',
+      );
     return restaurantProvisioningJob.parse(data);
   };
   return {
@@ -128,7 +136,7 @@ async function childRequest(
     // The child endpoints retain their detailed safe status. The aggregate exposes only the stage.
     throw new RestaurantProvisioningStepError(
       category,
-      response.status >= 500,
+      response.status >= 500 || response.status === 408 || response.status === 429,
       response.status === 409,
     );
   }
@@ -137,6 +145,20 @@ async function childRequest(
   } catch {
     throw new RestaurantProvisioningStepError(category, false, true);
   }
+}
+
+function callChild(
+  url: string,
+  authorization: string,
+  origin: string,
+  body: { operation: string },
+  category: 'sanity' | 'astro',
+) {
+  const request = () => childRequest(url, authorization, origin, body, category);
+  if (body.operation !== 'status') return request();
+  return provisioningBackoff(request, (error) =>
+    error instanceof RestaurantProvisioningStepError && error.retryable ? 0 : null,
+  );
 }
 
 Deno.serve(
@@ -239,7 +261,7 @@ Deno.serve(
                 }
               : { operation, payload: { request_id: job.sanity_request_id } };
           return sanityProvisioningJob.parse(
-            await childRequest(child('sanity-provisioning'), authorization, origin, body, 'sanity'),
+            await callChild(child('sanity-provisioning'), authorization, origin, body, 'sanity'),
           );
         },
         async astro(operation, job) {
@@ -258,7 +280,7 @@ Deno.serve(
                 }
               : { operation, payload: { request_id: job.astro_request_id } };
           return astroProvisioningJob.parse(
-            await childRequest(child('astro-provisioning'), authorization, origin, body, 'astro'),
+            await callChild(child('astro-provisioning'), authorization, origin, body, 'astro'),
           );
         },
       },
@@ -269,8 +291,12 @@ Deno.serve(
             throw new RestaurantProvisioningStepError('configuration', true);
           const { data: invitation, error: invitationError } =
             await admin.auth.admin.inviteUserByEmail(email, { redirectTo: redirect });
-          if (invitationError || !invitation.user)
-            throw new RestaurantProvisioningStepError('invitation', true);
+          if (invitationError || !invitation.user) {
+            const status = invitationError?.status;
+            const canReconcile =
+              status === undefined || [408, 409, 422, 429].includes(status) || status >= 500;
+            throw new RestaurantProvisioningStepError('invitation', canReconcile);
+          }
           return { userId: invitation.user.id };
         },
       },

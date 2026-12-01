@@ -38,7 +38,7 @@ const hybridReady = {
   wait_rpc: true,
   resume_rpc: true,
 };
-const astroSanityContractReady = { external_project_contract: true };
+const astroSanityContractReady = { external_project_contract: true, provisioning_stability: true };
 const protections = {
   modules_protected: true,
   admin_protected: true,
@@ -184,7 +184,8 @@ test('apply upgrades Astro completion to the external Sanity project contract on
     if (queries.length === 3) return [astroReady];
     if (queries.length === 4) return [completeReady];
     if (queries.length === 5) return [hybridReady];
-    if (queries.length === 6) return [{ external_project_contract: false }];
+    if (queries.length === 6)
+      return [{ external_project_contract: false, provisioning_stability: true }];
     if (options.body.read_only) return [protections];
     return [];
   });
@@ -197,4 +198,25 @@ test('apply upgrades Astro completion to the external Sanity project contract on
     /create or replace function public\.admin_complete_astro_provisioning/,
   );
   assert.doesNotMatch(migration.query, /delete|truncate|drop table/i);
+});
+
+test('apply instala el checkpoint de estabilidad antes de desplegar código', async () => {
+  const calls = [];
+  const reads = [
+    ready,
+    provisioningReady,
+    astroReady,
+    completeReady,
+    hybridReady,
+    { external_project_contract: true, provisioning_stability: false },
+    protections,
+  ];
+  await configureTemplateGovernance('apply', async (_path, { body }) => {
+    calls.push(body);
+    return body.read_only ? [reads.shift()] : [];
+  });
+  const migration = calls.find((call) => call.query.includes("next_stage='project_creating'"));
+  assert.ok(migration);
+  assert.equal(migration.read_only, undefined);
+  assert.doesNotMatch(migration.query, /delete from|truncate|drop table/i);
 });

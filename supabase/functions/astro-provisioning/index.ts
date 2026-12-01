@@ -27,9 +27,13 @@ import {
 } from '../_shared/astro-callback-diagnostics.ts';
 import { astroRequestHash } from '../_shared/astro-provisioning-request.ts';
 
-function databaseFailure(error: unknown): never {
-  void error;
-  throw new AstroProvisioningDatabaseError();
+import {
+  isTemporaryProvisioningDatabaseError,
+  provisioningBackoff,
+} from '../_shared/provisioning-backoff.ts';
+
+function databaseFailure(error: unknown, status?: number): never {
+  throw new AstroProvisioningDatabaseError(isTemporaryProvisioningDatabaseError(error, status));
 }
 
 function endpoints(url: string) {
@@ -48,7 +52,7 @@ function provisioningStore(
 ): AstroProvisioningStore {
   return {
     async checkpoint(stage: AstroProvisioningStage, evidence = {}) {
-      const { data, error } = await admin.rpc('admin_checkpoint_astro_provisioning', {
+      const { data, error, status } = await admin.rpc('admin_checkpoint_astro_provisioning', {
         actor,
         request: requestId,
         lease: leaseToken,
@@ -58,30 +62,30 @@ function provisioningStore(
           specification_hash: evidence.specificationHash,
         },
       });
-      if (error || !data) databaseFailure(error);
+      if (error || !data) databaseFailure(error, status);
       return astroProvisioningJob.parse(data);
     },
     async awaitCallback() {
-      const { data, error } = await admin.rpc('admin_await_astro_callback', {
+      const { data, error, status } = await admin.rpc('admin_await_astro_callback', {
         actor,
         request: requestId,
         lease: leaseToken,
       });
-      if (error || !data) databaseFailure(error);
+      if (error || !data) databaseFailure(error, status);
       return astroProvisioningJob.parse(data);
     },
     async complete({ pagesUrl }) {
-      const { data, error } = await admin.rpc('admin_complete_astro_provisioning', {
+      const { data, error, status } = await admin.rpc('admin_complete_astro_provisioning', {
         actor,
         request: requestId,
         lease: leaseToken,
         pages_url: pagesUrl,
       });
-      if (error || !data) databaseFailure(error);
+      if (error || !data) databaseFailure(error, status);
       return astroProvisioningJob.parse(data);
     },
     async fail(input) {
-      const { data, error } = await admin.rpc('admin_fail_astro_provisioning', {
+      const { data, error, status } = await admin.rpc('admin_fail_astro_provisioning', {
         actor,
         request: requestId,
         lease: leaseToken,
@@ -89,7 +93,7 @@ function provisioningStore(
         can_retry: input.retryable,
         needs_review: input.manualReview,
       });
-      if (error || !data) databaseFailure(error);
+      if (error || !data) databaseFailure(error, status);
       return astroProvisioningJob.parse(data);
     },
   };
@@ -136,7 +140,7 @@ Deno.serve(
             actor: row.data.created_by,
             request: input.request_id,
           });
-          if (current.error || !current.data) databaseFailure(current.error);
+          if (current.error || !current.data) databaseFailure(current.error, current.status);
           const job = astroProvisioningJob.parse(current.data);
           if (
             claims.repository.toLowerCase() !== job.repository.toLowerCase() ||
@@ -150,15 +154,24 @@ Deno.serve(
             github,
           );
           phase = 'state_confirmation';
-          const confirmed = await admin.rpc('admin_confirm_astro_source', {
-            request: job.request_id,
-            repository_name: claims.repository,
-            repository_identity: claims.repository_id,
-            source: evidence.sourceCommit,
-            manifest: evidence.manifestHash,
-          });
-          if (confirmed.error || !confirmed.data) databaseFailure(confirmed.error);
-          const claim = astroProvisioningClaim(confirmed.data);
+          const callbackLease = crypto.randomUUID();
+          const claim = await provisioningBackoff(
+            async () => {
+              const confirmed = await admin.rpc('admin_confirm_astro_source_with_lease', {
+                request: job.request_id,
+                repository_name: claims.repository,
+                repository_identity: claims.repository_id,
+                source: evidence.sourceCommit,
+                manifest: evidence.manifestHash,
+                callback_lease: callbackLease,
+              });
+              if (confirmed.error || !confirmed.data)
+                databaseFailure(confirmed.error, confirmed.status);
+              return astroProvisioningClaim(confirmed.data);
+            },
+            (error) =>
+              error instanceof AstroProvisioningDatabaseError && error.retryable ? 0 : null,
+          );
           if (!claim.execute) return claim.job;
           phase = 'pages_registration';
           return await runAstroProvisioning(claim, {
@@ -182,11 +195,11 @@ Deno.serve(
         throw new HttpError(403, 'Requiere administrador global activo');
       const input = astroProvisioningRequest.parse(raw);
       if (input.operation === 'status') {
-        const { data, error } = await admin.rpc('admin_get_astro_provisioning', {
+        const { data, error, status } = await admin.rpc('admin_get_astro_provisioning', {
           actor: user.id,
           request: input.payload.request_id,
         });
-        if (error || !data) databaseFailure(error);
+        if (error || !data) databaseFailure(error, status);
         return astroProvisioningJob.parse(data);
       }
 

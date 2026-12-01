@@ -651,3 +651,74 @@ describe('Astro instance provisioning', () => {
     expect(github.dispatch).toHaveBeenCalledOnce();
   });
 });
+
+describe('retry seguro del bootstrap', () => {
+  const configuration = {
+    token: 'test-token',
+    owner: 'owner',
+    templateRepository: 'owner/template',
+    templateRepositoryId: '100',
+    workflow: 'bootstrap-instance.yml',
+    visibility: 'public' as const,
+  };
+
+  it('recupera la indexación tardía y respeta Retry-After', async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 429,
+          headers: {
+            'Retry-After': '4',
+            'X-RateLimit-Remaining': '900',
+            'X-RateLimit-Reset': String(Math.floor(Date.now() / 1000) + 3600),
+          },
+        }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const wait = vi.fn<(ms: number) => Promise<void>>(async () => {});
+    await githubManagement(configuration, fetcher, wait).dispatch(job.repository, {
+      request_id: job.request_id,
+    });
+    expect(wait.mock.calls).toEqual([[1000], [4000]]);
+    expect(fetcher.mock.calls.map(([, options]) => options?.method)).toEqual([
+      'POST',
+      'POST',
+      'POST',
+    ]);
+  });
+
+  it.each([401, 403, 422, 502])('no repite un despacho con respuesta HTTP %i', async (status) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status }));
+    const wait = vi.fn<(ms: number) => Promise<void>>(async () => {});
+    await expect(
+      githubManagement(configuration, fetcher, wait).dispatch(job.repository, {
+        request_id: job.request_id,
+      }),
+    ).rejects.toMatchObject({ ambiguous: status === 502 });
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(wait).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    'agota cinco intentos y comprueba si el workflow existe (%s)',
+    async (exists) => {
+      const fetcher = vi.fn<typeof fetch>(async (_url, options) =>
+        options?.method === 'POST'
+          ? new Response(null, { status: 404 })
+          : exists
+            ? Response.json({ type: 'file' })
+            : new Response(null, { status: 404 }),
+      );
+      const wait = vi.fn<(ms: number) => Promise<void>>(async () => {});
+      await expect(
+        githubManagement(configuration, fetcher, wait).dispatch(job.repository, {
+          request_id: job.request_id,
+        }),
+      ).rejects.toMatchObject({ code: 'dispatch', retryable: exists });
+      expect(wait.mock.calls).toEqual([[1000], [3000], [7000], [14000]]);
+      expect(fetcher).toHaveBeenCalledTimes(6);
+    },
+  );
+});
