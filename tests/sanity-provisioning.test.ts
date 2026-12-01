@@ -124,7 +124,7 @@ function provider(overrides: Partial<SanityManagement> = {}): SanityManagement {
     listDatasets: vi.fn(async () => []),
     createDataset: vi.fn(async (_id, name) => ({ datasetName: name, aclMode: 'public' })),
     listTokens: vi.fn(async () => []),
-    createDeveloperToken: vi.fn(async () => ({ id: 'token-id', label: 'label', key: 'token-key' })),
+    createEditorialToken: vi.fn(async () => ({ id: 'token-id', label: 'label', key: 'token-key' })),
     ...overrides,
   };
 }
@@ -177,7 +177,7 @@ describe('servicio de aprovisionamiento Sanity híbrido', () => {
     expect(sanity.createProject).toHaveBeenCalledWith(job.name);
     expect(db.api.pauseForAdmin).toHaveBeenCalledWith(externalProjectId);
     expect(sanity.createDataset).not.toHaveBeenCalled();
-    expect(sanity.createDeveloperToken).not.toHaveBeenCalled();
+    expect(sanity.createEditorialToken).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -290,7 +290,7 @@ describe('servicio de aprovisionamiento Sanity híbrido', () => {
     expect(observeAdminVerification).toHaveBeenCalledWith('verified');
     expect(sanity.createProject).not.toHaveBeenCalled();
     expect(sanity.createDataset).not.toHaveBeenCalled();
-    expect(sanity.createDeveloperToken).toHaveBeenCalledOnce();
+    expect(sanity.createEditorialToken).toHaveBeenCalledOnce();
     expect(encrypt).toHaveBeenCalledWith('token-key', job.integration_id);
   });
 
@@ -306,7 +306,7 @@ describe('servicio de aprovisionamiento Sanity híbrido', () => {
     expect(sanity.getProject).not.toHaveBeenCalled();
     expect(sanity.createProject).not.toHaveBeenCalled();
     expect(sanity.createDataset).not.toHaveBeenCalled();
-    expect(sanity.createDeveloperToken).toHaveBeenCalledOnce();
+    expect(sanity.createEditorialToken).toHaveBeenCalledOnce();
   });
 
   it('una ejecución duplicada no hace llamadas externas', async () => {
@@ -340,7 +340,7 @@ describe('servicio de aprovisionamiento Sanity híbrido', () => {
       encrypt: encryption,
     });
     expect(result).toMatchObject({ status: 'manual_review', retryable: false });
-    expect(sanity.createDeveloperToken).not.toHaveBeenCalled();
+    expect(sanity.createEditorialToken).not.toHaveBeenCalled();
   });
 
   it('una creación de proyecto ambigua queda en revisión y no habilita reintento duplicador', async () => {
@@ -415,7 +415,7 @@ describe('servicio de aprovisionamiento Sanity híbrido', () => {
     await client.createProject(job.name);
     await client.getProject(externalProjectId);
     await client.getProjectUser(externalProjectId, expectedAdministratorId);
-    await client.createDeveloperToken(externalProjectId, 'label');
+    await client.createEditorialToken(externalProjectId, 'label');
     const createBody = await requests[0].clone().json();
     expect(createBody).not.toHaveProperty('id');
     expect(JSON.stringify(createBody)).not.toContain('management-secret');
@@ -423,7 +423,10 @@ describe('servicio de aprovisionamiento Sanity híbrido', () => {
     expect(requests[2].url).toBe(
       `https://api.sanity.io/v2025-07-11/access/project/${externalProjectId}/users/${expectedAdministratorId}?includeImpliedRoles=true`,
     );
-    expect(await requests[3].clone().json()).toMatchObject({ roleName: 'developer' });
+    expect(requests[2].method).toBe('GET');
+    for (const request of requests)
+      expect(request.headers.get('Authorization')).toBe('Bearer management-secret');
+    expect(await requests[3].clone().json()).toEqual({ label: 'label', roleName: 'editor' });
   });
 
   it('sanitiza rechazos del proveedor sin propagar respuestas privadas', async () => {

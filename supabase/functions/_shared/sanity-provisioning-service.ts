@@ -211,7 +211,7 @@ export async function runSanityProvisioning(
     const existing = await dependencies.sanity.listTokens(job.project_id);
     if (existing.some((token) => token.label === label))
       throw new SanityManagementError('credential_ambiguous', false, true);
-    const token = await dependencies.sanity.createDeveloperToken(job.project_id, label);
+    const token = await dependencies.sanity.createEditorialToken(job.project_id, label);
     tokenCreated = true;
     let credential: EncryptedCredential;
     try {
