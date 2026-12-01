@@ -1095,3 +1095,84 @@ describe('Final SaaS editorial/design authorization (no remote writes)', () => {
     expect(f.mutate).not.toHaveBeenCalled();
   });
 });
+
+describe('configuración editorial en un dataset vacío', () => {
+  const fixtures = [
+    [
+      'story',
+      'restaurant-story',
+      {
+        title: 'Historia de prueba',
+        body: 'Texto de prueba',
+        philosophy: 'Filosofía',
+        chefName: 'Chef de prueba',
+        chefBio: 'Biografía',
+      },
+    ],
+    ['gallery', 'restaurant-gallery', { images: [] }],
+    [
+      'settings',
+      'restaurant-settings',
+      {
+        name: 'Restaurante de prueba',
+        tagline: 'Firma',
+        concept: 'Concepto',
+        address: 'Dirección',
+        email: 'test@example.test',
+        phone: '5550100',
+        isFictional: false,
+        hours: [{ days: 'Lunes', time: '10–18' }],
+      },
+    ],
+  ] as const;
+
+  it.each(fixtures)(
+    'inicializa %s con su ID fijo, guarda solo borrador y permite publicarlo',
+    async (kind, id, document) => {
+      const { store, docs } = fakeStore();
+      const deps = { authorize: async () => store };
+      const target = { restaurantId, kind, id };
+      await expect(executeContent({ ...target, action: 'get' }, deps)).resolves.toMatchObject({
+        id,
+        document: {},
+        draftRev: null,
+        publishedRev: null,
+        permissions: { manageDesign: false },
+      });
+      const first = { ...target, action: 'save', document, draftRev: null, publishedRev: null };
+      await executeContent(first, deps);
+      expect(docs.get(`drafts.${id}`)).toMatchObject({ _type: kind, ...document });
+      expect(docs.has(id)).toBe(false);
+      await expect(executeContent(first, deps)).rejects.toMatchObject({ status: 409 });
+      const draftRev = docs.get(`drafts.${id}`)!._rev;
+      await executeContent({ ...target, action: 'publish', draftRev, publishedRev: null }, deps);
+      expect(docs.get(id)).toMatchObject({ _type: kind, ...document });
+      expect(docs.has(`drafts.${id}`)).toBe(false);
+    },
+  );
+
+  it('no crea un singleton con otro ID ni convierte un documento ordinario ausente en borrador', async () => {
+    const { store } = fakeStore();
+    const deps = { authorize: async () => store };
+    for (const [kind, id, status] of [
+      ['story', 'another-story', 400],
+      ['page', 'another-page', 404],
+    ] as const) {
+      await expect(
+        executeContent(
+          {
+            restaurantId,
+            kind,
+            id,
+            action: 'save',
+            draftRev: null,
+            publishedRev: null,
+            document: page,
+          },
+          deps,
+        ),
+      ).rejects.toMatchObject({ status });
+    }
+    expect(store.mutate).not.toHaveBeenCalled();
+  });
+});

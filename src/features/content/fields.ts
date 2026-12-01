@@ -259,6 +259,8 @@ export function initialDocument(kind: Kind): Record<string, unknown> {
       available: true,
       featured: false,
     };
+  if (kind === 'settings') return { isFictional: false, hours: [] };
+  if (kind === 'gallery') return { images: [] };
   return {};
 }
 

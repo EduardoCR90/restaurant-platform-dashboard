@@ -12,7 +12,7 @@ import { UnsavedChangesProvider } from './UnsavedChanges';
 import { useEffect, useState, lazy, Suspense } from 'react';
 import { AuthProvider, useAuth } from '../features/auth/AuthProvider';
 import { AuthPage } from '../features/auth/AuthPages';
-import { RestaurantProvider } from '../features/restaurants/RestaurantProvider';
+import { RestaurantProvider, useRestaurant } from '../features/restaurants/RestaurantProvider';
 import { Layout } from './Layout';
 import { HomePage } from '../features/restaurants/HomePage';
 import { ModulesPage } from '../features/modules/ModulesPage';
@@ -67,11 +67,13 @@ function RootFrame() {
 }
 function EditorRoute() {
   const { kind, id } = useParams();
-  return <ContentEditor key={`${kind}/${id}`} />;
+  const { restaurant } = useRestaurant();
+  return <ContentEditor key={`${restaurant?.id}/${kind}/${id}`} />;
 }
 function ListRoute() {
   const { kind } = useParams();
-  return <ContentList key={kind} />;
+  const { restaurant } = useRestaurant();
+  return <ContentList key={`${restaurant?.id}/${kind}`} />;
 }
 function appRoutes() {
   return createRoutesFromElements(
