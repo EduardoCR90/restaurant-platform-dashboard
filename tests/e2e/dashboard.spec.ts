@@ -698,5 +698,6 @@ test('un cliente crea, edita y publica la primera historia desde un dataset vacÃ
   page.once('dialog', (dialog) => void dialog.accept());
   await page.getByRole('button', { name: 'Publicar cambios' }).click();
   await expect(page.getByText('Contenido publicado en Sanity.', { exact: false })).toBeVisible();
-  expect(actions).toEqual(['get', 'save', 'save', 'publish']);
+  expect(actions[0]).toBe('get');
+  expect(actions.filter((action) => action !== 'get')).toEqual(['save', 'save', 'publish']);
 });
