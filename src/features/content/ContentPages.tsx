@@ -63,6 +63,7 @@ export function ContentList() {
     let active = true;
     setLoading(true);
     setError('');
+    setItems([]);
     if (!loadedKind || !ctx.restaurant || !ctx.contentAllowed) {
       setLoading(false);
       return;
@@ -83,6 +84,9 @@ export function ContentList() {
     };
   }, [loadedKind, ctx.restaurant, ctx.contentAllowed, retry]);
   if (!kind.success) return <p>Tipo de contenido no válido.</p>;
+  const visibleItems = items.filter((item) =>
+    item.title.toLowerCase().includes(search.trim().toLowerCase()),
+  );
   return (
     <ContentGate>
       <ContentNav />
@@ -116,17 +120,18 @@ export function ContentList() {
         <Loading />
       ) : (
         <div className="content-list">
-          {items
-            .filter((item) => item.title.toLowerCase().includes(search.toLowerCase()))
-            .map((item) => (
-              <Link key={item.id} to={`/content/${kind.data}/${item.id}`}>
-                <span>
-                  <strong>{item.title}</strong>
-                  <small>{editorialLabels[editorialState(item)]}</small>
-                </span>
-                <span aria-hidden="true">↗</span>
-              </Link>
-            ))}
+          {visibleItems.map((item) => (
+            <Link key={item.id} to={`/content/${kind.data}/${item.id}`}>
+              <span>
+                <strong>{item.title}</strong>
+                <small>{editorialLabels[editorialState(item)]}</small>
+              </span>
+              <span aria-hidden="true">↗</span>
+            </Link>
+          ))}
+          {!!items.length && !visibleItems.length && (
+            <p className="empty-note">No hay resultados para esta búsqueda.</p>
+          )}
           {!items.length && !error && (
             <p className="empty-note">
               Todavía no hay contenido de este tipo. Crea el primero para comenzar.
@@ -178,6 +183,7 @@ export function ContentEditor() {
     setDirty(false);
     setSnapshot(null);
     setDocument({});
+    setOptions({ category: [], dish: [] });
     baseline.current = {};
     setMessage('');
     if (!kind || !ctx.restaurant || !id || !ctx.contentAllowed) {
@@ -199,7 +205,10 @@ export function ContentEditor() {
           dish: dishes.filter((d) => d.published),
         });
         setSnapshot(doc);
-        const loaded = doc ? normalizeDocument(kind!, doc.document) : initialDocument(kind!);
+        const loaded =
+          doc?.draftRev || doc?.publishedRev
+            ? normalizeDocument(kind!, doc.document)
+            : initialDocument(kind!);
         baseline.current = loaded;
         setDocument(loaded);
       }
@@ -223,7 +232,8 @@ export function ContentEditor() {
   }
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!kind || !ctx.restaurant || (id !== 'new' && !snapshot)) return;
+    if (busy || loading || !dirty || !kind || !ctx.restaurant || (id !== 'new' && !snapshot))
+      return;
     const finish = guard.beginOperation();
     setBusy(true);
     setError('');
@@ -277,7 +287,7 @@ export function ContentEditor() {
     }
   }
   async function publish() {
-    if (!kind || !ctx.restaurant || !snapshot?.draftRev || dirty) return;
+    if (busy || !kind || !ctx.restaurant || !snapshot?.draftRev || dirty) return;
     if (
       !window.confirm(
         '¿Publicar este borrador? La web lo incorporará en su próxima reconstrucción.',
@@ -317,7 +327,7 @@ export function ContentEditor() {
     }
   }
   async function editorialAction(action: 'discard' | 'withdraw' | 'restore') {
-    if (!ctx.restaurant || !kind || !id) return;
+    if (busy || !ctx.restaurant || !kind || !id) return;
     const text =
       action === 'discard'
         ? snapshot?.draftRev
@@ -364,11 +374,16 @@ export function ContentEditor() {
         return;
       }
       setSnapshot(next);
-      baseline.current = normalizeDocument(kind, next.document);
+      baseline.current =
+        next.draftRev || next.publishedRev
+          ? normalizeDocument(kind, next.document)
+          : initialDocument(kind);
       setDocument(baseline.current);
       setMessage(
         action === 'discard'
-          ? 'Borrador descartado. Se ha recuperado la versión anterior.'
+          ? next.publishedRev
+            ? 'Borrador descartado. Se ha recuperado la versión anterior.'
+            : 'Borrador descartado. Puedes crear uno nuevo.'
           : action === 'withdraw'
             ? 'Contenido retirado en Sanity. La web lo ocultará tras su reconstrucción.'
             : 'Contenido publicado de nuevo en Sanity. La web cambiará tras su reconstrucción.',
@@ -396,7 +411,7 @@ export function ContentEditor() {
             : String(document.title || document.name || kindLabels[kind])}
         </h1>
         <span className="badge">
-          {snapshot
+          {snapshot && (snapshot.draftRev || snapshot.publishedRev)
             ? editorialLabels[
                 editorialState({
                   draft: !!snapshot.draftRev,

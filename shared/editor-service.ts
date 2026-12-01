@@ -75,8 +75,8 @@ function snapshot(
   manageDesign = false,
 ): Snapshot {
   const doc = v.draft || v.published;
-  if (!doc) throw new HttpError(404, 'Documento no encontrado');
-  const { _type, ...fields } = clean(doc);
+  if (!doc && singletonIds[kind] !== id) throw new HttpError(404, 'Documento no encontrado');
+  const { _type, ...fields } = doc ? clean(doc) : {};
   void _type;
   return {
     id,
@@ -411,7 +411,12 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
   const current = await versions(store, req.kind, req.id);
   if (req.action === 'get') return view(req.kind, req.id, current);
   ensureRevisions(current, req);
-  if (!current.published && !current.draft) throw new HttpError(404, 'Documento no encontrado');
+  if (
+    !current.published &&
+    !current.draft &&
+    !(req.action === 'save' && singletonIds[req.kind] === req.id)
+  )
+    throw new HttpError(404, 'Documento no encontrado');
   if (req.action === 'discard') {
     if (!current.draft) throw new HttpError(409, 'No hay borrador para descartar');
     guardDesign(req.kind, current.published, current.draft);
@@ -429,7 +434,8 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
       discarded: true,
       id: req.id,
       kind: req.kind,
-      snapshot: next.published ? view(req.kind, req.id, next) : null,
+      snapshot:
+        next.published || singletonIds[req.kind] === req.id ? view(req.kind, req.id, next) : null,
     };
   }
   if (req.action === 'withdraw' || req.action === 'restore') {
@@ -516,7 +522,7 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
       await store.mutate([
         {
           create: {
-            ...mergeFields(current.published!, req.kind, fields),
+            ...mergeFields(current.published ?? {}, req.kind, fields),
             _type: req.kind,
             _id: `drafts.${req.id}`,
           },
@@ -524,6 +530,8 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
       ]);
     }
     const saved = await versions(store, req.kind, req.id);
+    if (!saved.draft)
+      throw new HttpError(409, 'El borrador ya no está disponible. Recarga para revisar.');
     if ((saved.published?._rev ?? null) !== req.publishedRev)
       throw new HttpError(
         409,

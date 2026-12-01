@@ -651,3 +651,53 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   await expect(page.getByText('EduardoCR90/burger-house-restaurant')).toBeVisible();
   await expect(page.getByRole('cell', { name: 'eduardocr90.github.io' })).toBeVisible();
 });
+
+test('un cliente crea, edita y publica la primera historia desde un dataset vacío simulado', async ({
+  page,
+}) => {
+  await mockedWorkspace(page);
+  const id = 'restaurant-story';
+  let draftRev: string | null = null;
+  let publishedRev: string | null = null;
+  let document: Record<string, unknown> = {};
+  const actions: string[] = [];
+  await page.route(`https://${project}.supabase.co/functions/v1/content`, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const req = route.request().postDataJSON();
+    if (req.kind !== 'story') return route.fallback();
+    expect(req.restaurantId).toBe(restaurantId);
+    expect(req.id).toBe(id);
+    actions.push(req.action);
+    if (req.action === 'save') {
+      expect(req.draftRev).toBe(draftRev);
+      expect(req.publishedRev).toBe(publishedRev);
+      draftRev = draftRev ? 'draft-2' : 'draft-1';
+      document = req.document;
+    }
+    if (req.action === 'publish') {
+      expect(req.draftRev).toBe('draft-2');
+      expect(document.body).toBe('Texto editado');
+      draftRev = null;
+      publishedRev = 'published-1';
+    }
+    await route.fulfill({ json: { id, kind: 'story', document, draftRev, publishedRev } });
+  });
+
+  await page.goto('/content/story/restaurant-story');
+  await expect(page.getByText('Nuevo · sin guardar')).toBeVisible();
+  await page.getByRole('textbox', { name: 'Título *', exact: true }).fill('Nuestra historia');
+  await page.getByRole('textbox', { name: 'Historia *', exact: true }).fill('Texto inicial');
+  await page.getByRole('textbox', { name: 'Filosofía *', exact: true }).fill('Cocina local');
+  await page.getByRole('textbox', { name: 'Chef *', exact: true }).fill('Chef de prueba');
+  await page.getByRole('textbox', { name: 'Biografía *', exact: true }).fill('Biografía de prueba');
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  await expect(page.getByText('Borrador guardado. Todavía no se ha publicado.')).toBeVisible();
+  await page.getByRole('textbox', { name: 'Historia *', exact: true }).fill('Texto editado');
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  await expect(page.getByRole('button', { name: 'Publicar cambios' })).toBeEnabled();
+  page.once('dialog', (dialog) => void dialog.accept());
+  await page.getByRole('button', { name: 'Publicar cambios' }).click();
+  await expect(page.getByText('Contenido publicado en Sanity.', { exact: false })).toBeVisible();
+  expect(actions[0]).toBe('get');
+  expect(actions.filter((action) => action !== 'get')).toEqual(['save', 'save', 'publish']);
+});

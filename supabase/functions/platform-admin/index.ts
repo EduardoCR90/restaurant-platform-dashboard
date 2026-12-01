@@ -70,10 +70,18 @@ Deno.serve(
           'Usuario invitado; membresía pendiente. Un administrador debe revisarla.',
         );
       }
-      await admin
+      const { error: completionError } = await admin
         .from('restaurant_invitations')
         .update({ status: 'sent', user_id: data.user.id })
-        .eq('id', invitation.id);
+        .eq('id', invitation.id)
+        .eq('restaurant_id', restaurant.id)
+        .select('id')
+        .single();
+      if (completionError)
+        throw new HttpError(
+          502,
+          'Se envió la invitación y se asignó la membresía, pero no se pudo cerrar el registro. Revísalo antes de reenviar.',
+        );
       return { id: invitation.id };
     }
     const { data, error } = await admin.rpc(
