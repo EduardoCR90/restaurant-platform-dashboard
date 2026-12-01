@@ -4,17 +4,53 @@ import { HttpError } from '../../../shared/editor-service.ts';
 import { authenticate } from '../_shared/auth.ts';
 import { adminSupabaseConfiguration } from '../_shared/environment.ts';
 import { handler, limitedJson } from '../_shared/http.ts';
+import {
+  executeRestaurantRemoval,
+  restaurantRemovalProviders,
+  RemovalFailure,
+} from '../_shared/restaurant-removal.ts';
+import { isTemporaryProvisioningDatabaseError } from '../_shared/provisioning-backoff.ts';
 Deno.serve(
   handler(async (request) => {
     const { client, user } = await authenticate(request);
     const { data: allowed, error: authError } = await client.rpc('is_platform_admin');
     if (authError || allowed !== true)
       throw new HttpError(403, 'Requiere administrador global activo');
-    const input = adminRequest.parse(await limitedJson(request));
+    const raw = await limitedJson(request);
     const { url, key } = adminSupabaseConfiguration((name) => Deno.env.get(name));
     const admin = createClient(url, key, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
+    if (
+      raw &&
+      typeof raw === 'object' &&
+      'operation' in raw &&
+      typeof raw.operation === 'string' &&
+      raw.operation.startsWith('removal_')
+    ) {
+      return executeRestaurantRemoval(raw, {
+        providers: restaurantRemovalProviders((name) => Deno.env.get(name)),
+        async rpc(operation, args = {}) {
+          const { data, error, status } = await admin.rpc('admin_restaurant_removal', {
+            actor: user.id,
+            operation,
+            ...args,
+          });
+          if (error || data == null) {
+            if (isTemporaryProvisioningDatabaseError(error, status))
+              throw new RemovalFailure('database', 0);
+            if (operation === 'advance' || operation === 'fail')
+              throw new RemovalFailure('database');
+            throw new HttpError(
+              409,
+              'No se pudo confirmar la eliminación. Actualiza el resumen y revisa el estado.',
+            );
+          }
+          return data;
+        },
+      });
+    }
+    const input = adminRequest.parse(raw);
     if (input.operation === 'invite') {
       const redirect = Deno.env.get('INVITE_REDIRECT_URL');
       if (!redirect?.startsWith('https://'))

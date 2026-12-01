@@ -38,7 +38,11 @@ const hybridReady = {
   wait_rpc: true,
   resume_rpc: true,
 };
-const astroSanityContractReady = { external_project_contract: true, provisioning_stability: true };
+const astroSanityContractReady = {
+  external_project_contract: true,
+  provisioning_stability: true,
+  restaurant_removal: true,
+};
 const protections = {
   modules_protected: true,
   admin_protected: true,
@@ -185,7 +189,13 @@ test('apply upgrades Astro completion to the external Sanity project contract on
     if (queries.length === 4) return [completeReady];
     if (queries.length === 5) return [hybridReady];
     if (queries.length === 6)
-      return [{ external_project_contract: false, provisioning_stability: true }];
+      return [
+        {
+          external_project_contract: false,
+          provisioning_stability: true,
+          restaurant_removal: true,
+        },
+      ];
     if (options.body.read_only) return [protections];
     return [];
   });
@@ -208,7 +218,7 @@ test('apply instala el checkpoint de estabilidad antes de desplegar código', as
     astroReady,
     completeReady,
     hybridReady,
-    { external_project_contract: true, provisioning_stability: false },
+    { external_project_contract: true, provisioning_stability: false, restaurant_removal: true },
     protections,
   ];
   await configureTemplateGovernance('apply', async (_path, { body }) => {
@@ -219,4 +229,30 @@ test('apply instala el checkpoint de estabilidad antes de desplegar código', as
   assert.ok(migration);
   assert.equal(migration.read_only, undefined);
   assert.doesNotMatch(migration.query, /delete from|truncate|drop table/i);
+});
+
+test('apply instala el flujo de eliminación sin ejecutarlo', async () => {
+  const calls = [];
+  const reads = [
+    ready,
+    provisioningReady,
+    astroReady,
+    completeReady,
+    hybridReady,
+    { external_project_contract: true, provisioning_stability: true, restaurant_removal: false },
+    protections,
+  ];
+  await configureTemplateGovernance('apply', async (_path, { body }) => {
+    calls.push(body);
+    return body.read_only ? [reads.shift()] : [];
+  });
+  const migration = calls.find((call) =>
+    call.query.includes('create table app_private.restaurant_removals'),
+  );
+  assert.ok(migration);
+  assert.match(migration.query, /revoke all on function public\.admin_restaurant_removal/);
+  assert.equal(
+    calls.filter((call) => call.query.startsWith('select public.admin_restaurant_removal')).length,
+    0,
+  );
 });

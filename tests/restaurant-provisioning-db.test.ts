@@ -39,6 +39,7 @@ beforeAll(async () => {
     '202611030001_hybrid_sanity_admin.sql',
     '202611050001_astro_hybrid_sanity_evidence.sql',
     '20261201141022_provisioning_stability.sql',
+    '20261201145227_restaurant_removal.sql',
   ])
     await db.exec(await readFile(`supabase/migrations/${migration}`, 'utf8'));
   await db.exec(`insert into auth.users values('${admin}','admin@example.com'),('${client}','client@example.com'),('${outsider}','other@example.com');
@@ -315,5 +316,139 @@ describe('complete provisioning persistence and tenant isolation', () => {
         db.query('select public.admin_list_restaurant_provisioning($1,$2)', [client, 20]),
       ),
     ).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe('eliminación SQL sobre fixtures aislados', () => {
+  const other = id(91);
+  const protectedId = id(92);
+  const args = (operation: string, target: string | null, extra: (string | null)[] = []) => [
+    admin,
+    operation,
+    target,
+    ...extra,
+    ...Array(4 - extra.length).fill(null),
+  ];
+  const sql = 'select public.admin_restaurant_removal($1,$2,$3,$4,$5,$6,$7) as result';
+  const remove = async (operation: string, target: string | null, extra?: (string | null)[]) =>
+    (await db.query<{ result: unknown }>(sql, args(operation, target, extra))).rows[0].result;
+
+  it('bloquea accesos directos y protege proyectos compartidos y restaurantes reservados', async () => {
+    await db.exec(`insert into public.restaurants(id,name,slug,status) values
+      ('${other}','Otro local','otro-local-de-prueba','active'),
+      ('${protectedId}','CanaryBurger','canaryburger','active');
+      update public.sanity_provisioning_jobs set external_project_id='r1234567890abcde' where request_id='${sanityRequest}';
+      insert into public.integration_credentials(integration_id,provider_token_id,key_version,ciphertext,iv) values
+      ('${integration}','provider-fixture','v1','cipherfixture','ivfixture');
+      insert into public.restaurant_integrations(restaurant_id,provider,external_project_id,external_dataset)
+      values('${other}','sanity','r1234567890abcde','staging');`);
+    await expect(asUser(client, () => db.query(sql, args('preview', restaurant)))).rejects.toThrow(
+      /permission denied/,
+    );
+    const notAdmin = args('preview', restaurant);
+    notAdmin[0] = client;
+    await expect(db.query(sql, notAdmin)).rejects.toThrow(/Forbidden/);
+    const shared = (await remove('preview', restaurant)) as { digest: string };
+    expect(shared).toMatchObject({ plan: { blocked: 'shared' } });
+    await expect(remove('start', restaurant, ['burger-house', shared.digest])).rejects.toThrow(
+      /confirm/,
+    );
+    const protectedPlan = (await remove('preview', protectedId)) as { digest: string };
+    expect(protectedPlan).toMatchObject({ plan: { blocked: 'protected' } });
+    await expect(
+      remove('start', protectedId, ['canaryburger', protectedPlan.digest]),
+    ).rejects.toThrow(/confirm/);
+    await db.query('delete from public.restaurant_integrations where restaurant_id=$1', [other]);
+  });
+
+  it('suspende, bloquea reactivación y limpia solo el tenant tras checkpoints confirmados', async () => {
+    const preview = (await remove('preview', restaurant)) as {
+      digest: string;
+      plan: { blocked: string | null };
+    };
+    expect(preview.plan).toMatchObject({
+      blocked: null,
+      project_id: 'r1234567890abcde',
+      repository_id: '987654',
+    });
+    await expect(remove('start', restaurant, ['incorrecto', preview.digest])).rejects.toThrow(
+      /confirm/,
+    );
+    await expect(remove('start', restaurant, ['burger-house', 'a'.repeat(64)])).rejects.toThrow(
+      /confirm/,
+    );
+    await expect(
+      remove('start', restaurant, ['burger-house', preview.digest]),
+    ).resolves.toMatchObject({ job: { stage: 'github' } });
+    await expect(remove('claim', restaurant)).resolves.toMatchObject({ lease: null });
+    expect(
+      (await db.query('select status from public.restaurants where id=$1', [restaurant])).rows,
+    ).toEqual([{ status: 'suspended' }]);
+    expect(
+      (await db.query('select enabled from public.website_deployments where id=$1', [deployment]))
+        .rows,
+    ).toEqual([{ enabled: false }]);
+    await expect(
+      db.query("update public.restaurants set status='active' where id=$1", [restaurant]),
+    ).rejects.toThrow(/removal owns/);
+    await expect(
+      db.query(
+        "insert into public.restaurant_integrations(restaurant_id,provider,external_project_id,external_dataset) values($1,'sanity','r1234567890abcde','staging')",
+        [other],
+      ),
+    ).rejects.toThrow(/reserved/);
+    await db.query(
+      "update app_private.restaurant_removals set available_at=now()-interval '1 second' where restaurant_id=$1",
+      [restaurant],
+    );
+    const first = (await remove('claim', restaurant)) as { lease: string };
+    await expect(remove('claim', restaurant)).resolves.toMatchObject({ lease: null });
+    await expect(
+      remove('advance', restaurant, [null, null, first.lease, 'database']),
+    ).rejects.toThrow(/checkpoint/);
+    await remove('advance', restaurant, [null, null, first.lease, 'github']);
+    await expect(
+      remove('advance', restaurant, [null, null, first.lease, 'github']),
+    ).resolves.toMatchObject({ stage: 'sanity' });
+    await remove('fail', restaurant, [null, null, first.lease, 'permissions']);
+    const second = (await remove('claim', restaurant)) as { lease: string };
+    expect(second).toMatchObject({ job: { stage: 'sanity', attempts: 2 } });
+    await expect(
+      remove('advance', restaurant, [null, null, first.lease, 'sanity']),
+    ).rejects.toThrow(/lease/);
+    await remove('advance', restaurant, [null, null, second.lease, 'sanity']);
+    await expect(
+      remove('advance', restaurant, [null, null, second.lease, 'database']),
+    ).resolves.toMatchObject({ stage: 'completed' });
+    await expect(
+      remove('advance', restaurant, [null, null, second.lease, 'database']),
+    ).resolves.toMatchObject({ stage: 'completed' });
+    expect(
+      (
+        await db.query('select id from public.restaurants where id=any($1) order by id', [
+          [restaurant, other, protectedId],
+        ])
+      ).rows,
+    ).toEqual([{ id: other }, { id: protectedId }]);
+    expect((await db.query('select id from auth.users where id=$1', [client])).rows).toEqual([
+      { id: client },
+    ]);
+    expect(
+      (
+        await db.query(
+          'select integration_id from public.integration_credentials where integration_id=$1',
+          [integration],
+        )
+      ).rows,
+    ).toHaveLength(0);
+    expect(
+      (
+        await db.query(
+          'select request_id from public.restaurant_provisioning_jobs where request_id=$1',
+          [request],
+        )
+      ).rows,
+    ).toHaveLength(0);
+    expect(await remove('list', null)).toMatchObject([{ stage: 'completed' }]);
   });
 });

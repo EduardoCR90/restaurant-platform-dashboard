@@ -701,3 +701,77 @@ test('un cliente crea, edita y publica la primera historia desde un dataset vac�
   expect(actions[0]).toBe('get');
   expect(actions.filter((action) => action !== 'get')).toEqual(['save', 'save', 'publish']);
 });
+
+test('Super Admin revisa el alcance y confirma el identificador antes de suspender el fixture', async ({
+  page,
+}) => {
+  await mockedWorkspace(page, true);
+  const plan = {
+    restaurant_id: restaurantId,
+    slug: 'test',
+    name: 'Restaurante de prueba',
+    blocked: null,
+    project_id: 'pfixture',
+    dataset: 'production',
+    repository: 'owner/test-restaurant',
+    repository_id: '123456',
+    domain: null,
+    memberships: 1,
+    invitations: 0,
+  };
+  const digest = 'a'.repeat(64);
+  const operations: string[] = [];
+  await page.route(`https://${project}.supabase.co/functions/v1/platform-admin`, async (route) => {
+    const input = route.request().postDataJSON();
+    operations.push(input.operation);
+    if (input.operation === 'removal_preview') {
+      expect(input.payload).toEqual({ restaurant_id: restaurantId });
+      return route.fulfill({ json: { plan, digest } });
+    }
+    expect(input).toEqual({
+      operation: 'removal_start',
+      payload: {
+        restaurant_id: restaurantId,
+        confirmation: 'test',
+        digest,
+      },
+    });
+    return route.fulfill({
+      json: {
+        job: {
+          plan,
+          stage: 'github',
+          attempts: 0,
+          available_at: '2026-12-01T22:00:00Z',
+          updated_at: '2026-12-01T21:53:00Z',
+          busy: false,
+          error_code: null,
+        },
+      },
+    });
+  });
+  await page.goto('/administration');
+  const panel = page.getByRole('region', { name: 'Eliminar un restaurante' });
+  await panel.getByLabel('Restaurante que quieres eliminar').selectOption(restaurantId);
+  await panel.getByRole('button', { name: 'Revisar recursos' }).click();
+  await expect(panel.getByText('owner/test-restaurant', { exact: false })).toBeVisible();
+  expect(operations).toEqual(['removal_preview']);
+  const confirm = panel.getByRole('button', { name: 'Confirmar y suspender restaurante' });
+  await expect(confirm).toBeDisabled();
+  await panel.getByLabel('Escribe test para confirmar').fill('incorrecto');
+  await panel.getByRole('checkbox').check();
+  await expect(confirm).toBeDisabled();
+  await panel.getByLabel('Escribe test para confirmar').fill('test');
+  await confirm.click();
+  await expect(
+    panel.getByText('Repositorio y GitHub Pages pendientes', { exact: false }),
+  ).toBeVisible();
+  expect(operations).toEqual(['removal_preview', 'removal_start']);
+});
+
+test('la administración no ofrece eliminación al propietario', async ({ page }) => {
+  await mockedWorkspace(page);
+  await page.goto('/administration');
+  await expect(page.getByText('Requiere Super Admin.')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Eliminar un restaurante' })).toHaveCount(0);
+});

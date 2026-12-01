@@ -1,3 +1,9 @@
+import {
+  removalJob,
+  removalPreview,
+  removalRequest,
+  type RemovalRequest,
+} from '../../shared/restaurant-removal';
 import { templateReleaseSchema, websiteStateSchema } from '../../shared/platform-contract';
 import { publicationSchema } from '../../shared/publications';
 import { createClient } from '@supabase/supabase-js';
@@ -284,4 +290,21 @@ export async function loadWebsiteVersions(restaurantId: string) {
         })
       : null,
   };
+}
+
+export async function listRestaurantRemovals() {
+  const request = removalRequest.parse({ operation: 'removal_list' });
+  return z.array(removalJob).parse(await invoke('platform-admin', request));
+}
+export async function previewRestaurantRemoval(
+  input: Extract<RemovalRequest, { operation: 'removal_preview' | 'removal_start' }>,
+) {
+  return removalPreview.parse(await invoke('platform-admin', removalRequest.parse(input)));
+}
+export async function resumeRestaurantRemoval(restaurantId: string) {
+  const request = removalRequest.parse({
+    operation: 'removal_resume',
+    payload: { restaurant_id: restaurantId },
+  });
+  return removalJob.parse(await invoke('platform-admin', request));
 }
