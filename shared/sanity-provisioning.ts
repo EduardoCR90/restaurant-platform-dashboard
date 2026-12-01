@@ -35,6 +35,7 @@ export const sanityProvisioningStatus = z.enum([
 
 export const sanityProvisioningStage = z.enum([
   'queued',
+  'project_creating',
   'awaiting_sanity_admin',
   'admin_verified',
   'project_ready',

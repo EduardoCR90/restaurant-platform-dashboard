@@ -25,9 +25,13 @@ import {
   sanityProvisioningDiagnostics,
 } from '../_shared/provisioning-diagnostics.ts';
 
-function databaseFailure(error: unknown): never {
-  if (error) throw new HttpError(503, 'No se pudo registrar el estado de aprovisionamiento');
-  throw new HttpError(503, 'Respuesta de aprovisionamiento no disponible');
+import { isTemporaryProvisioningDatabaseError } from '../_shared/provisioning-backoff.ts';
+
+function databaseFailure(error: unknown, status?: number): never {
+  throw new HttpError(
+    isTemporaryProvisioningDatabaseError(error, status) ? 503 : 409,
+    'No se pudo confirmar el estado de aprovisionamiento',
+  );
 }
 
 function provisioningStore(
@@ -38,46 +42,46 @@ function provisioningStore(
 ): ProvisioningStore {
   return {
     async pauseForAdmin(projectId: string) {
-      const { data, error } = await admin.rpc('admin_pause_sanity_admin', {
+      const { data, error, status } = await admin.rpc('admin_pause_sanity_admin', {
         actor,
         request: requestId,
         lease: leaseToken,
         external_project: projectId,
       });
-      if (error || !data) databaseFailure(error);
+      if (error || !data) databaseFailure(error, status);
       return sanityProvisioningJob.parse(data);
     },
     async waitForAdmin() {
-      const { data, error } = await admin.rpc('admin_wait_sanity_admin', {
+      const { data, error, status } = await admin.rpc('admin_wait_sanity_admin', {
         actor,
         request: requestId,
         lease: leaseToken,
       });
-      if (error || !data) databaseFailure(error);
+      if (error || !data) databaseFailure(error, status);
       return sanityProvisioningJob.parse(data);
     },
     async checkpoint(stage: SanityProvisioningStage) {
-      const { error } = await admin.rpc('admin_checkpoint_sanity_provisioning', {
+      const { error, status } = await admin.rpc('admin_checkpoint_sanity_provisioning', {
         actor,
         request: requestId,
         lease: leaseToken,
         next_stage: stage,
       });
-      if (error) databaseFailure(error);
+      if (error) databaseFailure(error, status);
     },
     async complete(input: { providerTokenId: string; credential: EncryptedCredential }) {
-      const { data, error } = await admin.rpc('admin_complete_sanity_provisioning', {
+      const { data, error, status } = await admin.rpc('admin_complete_sanity_provisioning', {
         actor,
         request: requestId,
         lease: leaseToken,
         provider_token: input.providerTokenId,
         credential: input.credential,
       });
-      if (error || !data) databaseFailure(error);
+      if (error || !data) databaseFailure(error, status);
       return sanityProvisioningJob.parse(data);
     },
     async fail(input) {
-      const { data, error } = await admin.rpc('admin_fail_sanity_provisioning', {
+      const { data, error, status } = await admin.rpc('admin_fail_sanity_provisioning', {
         actor,
         request: requestId,
         lease: leaseToken,
@@ -85,7 +89,7 @@ function provisioningStore(
         can_retry: input.retryable,
         needs_review: input.manualReview,
       });
-      if (error || !data) databaseFailure(error);
+      if (error || !data) databaseFailure(error, status);
       return sanityProvisioningJob.parse(data);
     },
   };
@@ -103,11 +107,11 @@ Deno.serve(
       auth: { persistSession: false, autoRefreshToken: false },
     });
     if (input.operation === 'status') {
-      const { data, error } = await admin.rpc('admin_get_sanity_provisioning', {
+      const { data, error, status } = await admin.rpc('admin_get_sanity_provisioning', {
         actor: user.id,
         request: input.payload.request_id,
       });
-      if (error || !data) databaseFailure(error);
+      if (error || !data) databaseFailure(error, status);
       return sanityProvisioningJob.parse(data);
     }
 

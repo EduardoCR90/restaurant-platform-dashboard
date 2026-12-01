@@ -460,3 +460,34 @@ describe('servicio de aprovisionamiento Sanity híbrido', () => {
     });
   });
 });
+
+describe('reintentos Sanity con backoff', () => {
+  const config = {
+    token: 'management-secret',
+    organizationId: 'org-test',
+    expectedAdministratorId,
+  };
+
+  it('recupera una lectura temporalmente rechazada', async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json([]));
+    const wait = vi.fn<(ms: number) => Promise<void>>(async () => {});
+    await expect(
+      sanityManagement(config, fetcher, wait).listDatasets(externalProjectId),
+    ).resolves.toEqual([]);
+    expect(wait.mock.calls).toEqual([[500]]);
+  });
+
+  it.each(['project', 'token'])('no repite la emisión ambigua de %s', async (resource) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 503 }));
+    const client = sanityManagement(config, fetcher);
+    await expect(
+      resource === 'project'
+        ? client.createProject('Sanity test')
+        : client.createEditorialToken(externalProjectId, 'test'),
+    ).rejects.toMatchObject({ ambiguous: true });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+});

@@ -69,12 +69,14 @@ export async function configureTemplateGovernance(operation, api) {
     method: 'POST',
     body: {
       query:
-        "select coalesce(regexp_replace(pg_get_functiondef(to_regprocedure('public.admin_complete_astro_provisioning(uuid,uuid,uuid,text)')),E'\\\\s+','','g') like '%i.external_project_id=coalesce(s.external_project_id,s.project_id)%',false) as external_project_contract",
+        "select coalesce(regexp_replace(pg_get_functiondef(to_regprocedure('public.admin_complete_astro_provisioning(uuid,uuid,uuid,text)')),E'\\\\s+','','g') like '%i.external_project_id=coalesce(s.external_project_id,s.project_id)%',false) as external_project_contract, coalesce(pg_get_functiondef(to_regprocedure('public.admin_get_sanity_provisioning(uuid,uuid)')) like '%project_creating%',false) as provisioning_stability",
       read_only: true,
     },
   });
   assert.equal(typeof astroSanityContract[0]?.external_project_contract, 'boolean');
   const astroSanityContractReady = astroSanityContract[0].external_project_contract;
+  const provisioningStabilityReady = astroSanityContract[0].provisioning_stability;
+  assert.equal(typeof provisioningStabilityReady, 'boolean');
   if (operation === 'inspect')
     return {
       status: 'inspected-read-only',
@@ -84,6 +86,7 @@ export async function configureTemplateGovernance(operation, api) {
       completeProvisioningReady: completeValues.every(Boolean),
       hybridSanityReady: hybridValues.every(Boolean),
       astroSanityContractReady,
+      provisioningStabilityReady,
     };
   const catalog = JSON.parse(
     await readFile(new URL('../ops/template-releases.json', import.meta.url), 'utf8'),
@@ -163,6 +166,20 @@ export async function configureTemplateGovernance(operation, api) {
         query: await readFile(
           new URL(
             '../supabase/migrations/202611050001_astro_hybrid_sanity_evidence.sql',
+            import.meta.url,
+          ),
+          'utf8',
+        ),
+      },
+    });
+
+  if (!provisioningStabilityReady)
+    await api('database/query', {
+      method: 'POST',
+      body: {
+        query: await readFile(
+          new URL(
+            '../supabase/migrations/20261201141022_provisioning_stability.sql',
             import.meta.url,
           ),
           'utf8',

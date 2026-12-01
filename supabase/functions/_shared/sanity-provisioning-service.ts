@@ -6,6 +6,8 @@ import {
   type SanityProvisioningJob,
   type SanityProvisioningStage,
 } from '../../../shared/sanity-provisioning.ts';
+import { HttpError } from '../../../shared/editor-service.ts';
+import { provisioningBackoff } from './provisioning-backoff.ts';
 import type { EncryptedCredential } from './integration-credentials.ts';
 import {
   SanityManagementError,
@@ -75,14 +77,17 @@ function assertProject(
     throw new SanityManagementError('provider_conflict', false);
 }
 
+function persist<T>(write: () => Promise<T>) {
+  return provisioningBackoff(write, (error) =>
+    error instanceof HttpError && error.status === 503 ? 0 : null,
+  );
+}
+
 async function ensureProject(job: SanityProvisioningJob, sanity: SanityManagement) {
   if (!job.project_id) {
     const created = await sanity.createProject(job.name);
-    assertProject(created, {
-      id: created.id,
-      name: job.name,
-      organizationId: sanity.organizationId,
-    });
+    if (created.displayName !== job.name || created.organizationId !== sanity.organizationId)
+      throw new SanityManagementError('provider_conflict', false, true);
     return created.id;
   }
   const expected = {
@@ -144,18 +149,29 @@ async function expectedAdministratorIsReady(
 
 async function ensureDataset(job: SanityProvisioningJob, sanity: SanityManagement) {
   if (!job.project_id) throw new SanityManagementError('provider_response', false);
-  let datasets = await sanity.listDatasets(job.project_id);
+  const datasets = await sanity.listDatasets(job.project_id);
   let current = datasets.find((item) => item.name === job.dataset);
   if (!current) {
     try {
       const created = await sanity.createDataset(job.project_id, job.dataset);
       current = { name: created.datasetName, aclMode: created.aclMode };
     } catch (error) {
-      if (!(error instanceof SanityManagementError) || error.code !== 'provider_conflict')
+      if (
+        !(error instanceof SanityManagementError) ||
+        (error.code !== 'provider_conflict' && error.code !== 'connection')
+      )
         throw error;
-      datasets = await sanity.listDatasets(job.project_id);
-      current = datasets.find((item) => item.name === job.dataset);
-      if (!current) throw error;
+      const projectId = job.project_id;
+      current = await provisioningBackoff(
+        async () => {
+          const existing = (await sanity.listDatasets(projectId)).find(
+            (item) => item.name === job.dataset,
+          );
+          if (!existing) throw error;
+          return existing;
+        },
+        (failure) => (failure === error && error.retryable ? error.delay : null),
+      );
     }
   }
   if (current.name !== job.dataset || current.aclMode !== 'public')
@@ -179,10 +195,14 @@ export async function runSanityProvisioning(
   let tokenCreated = false;
   let projectCreated = false;
   try {
-    if (stage === 'queued') {
+    if (stage === 'queued' || stage === 'project_creating') {
+      if (stage === 'queued' && !job.project_id) {
+        await persist(() => dependencies.store.checkpoint('project_creating'));
+        stage = 'project_creating';
+      }
       const projectId = await ensureProject(job, dependencies.sanity);
       projectCreated = job.project_id === null;
-      return dependencies.store.pauseForAdmin(projectId);
+      return await persist(() => dependencies.store.pauseForAdmin(projectId));
     }
     if (stage === 'awaiting_sanity_admin') {
       if (
@@ -192,17 +212,17 @@ export async function runSanityProvisioning(
           dependencies.observeAdminVerification,
         ))
       )
-        return dependencies.store.waitForAdmin();
-      await dependencies.store.checkpoint('admin_verified');
+        return await persist(() => dependencies.store.waitForAdmin());
+      await persist(() => dependencies.store.checkpoint('admin_verified'));
       stage = 'admin_verified';
     }
     if (stage === 'admin_verified' || stage === 'project_ready') {
       await ensureDataset(job, dependencies.sanity);
-      await dependencies.store.checkpoint('dataset_ready');
+      await persist(() => dependencies.store.checkpoint('dataset_ready'));
       stage = 'dataset_ready';
     }
     if (stage === 'dataset_ready') {
-      await dependencies.store.checkpoint('credential_pending');
+      await persist(() => dependencies.store.checkpoint('credential_pending'));
       stage = 'credential_pending';
     }
     if (stage !== 'credential_pending') throw new Error('Invalid provisioning stage');
@@ -220,10 +240,12 @@ export async function runSanityProvisioning(
       throw new SanityManagementError('credential_storage', false, true);
     }
     try {
-      return await dependencies.store.complete({
-        providerTokenId: token.id,
-        credential,
-      });
+      return await persist(() =>
+        dependencies.store.complete({
+          providerTokenId: token.id,
+          credential,
+        }),
+      );
     } catch {
       throw new SanityManagementError('credential_storage', false, true);
     }
@@ -231,24 +253,28 @@ export async function runSanityProvisioning(
     const known =
       error instanceof SanityManagementError
         ? error
-        : new SanityManagementError(
-            tokenCreated || stage === 'credential_pending'
-              ? 'credential_ambiguous'
-              : 'provider_response',
-            stage !== 'credential_pending' && !projectCreated,
-            tokenCreated || stage === 'credential_pending' || projectCreated,
-          );
+        : error instanceof HttpError && !projectCreated && !tokenCreated
+          ? new SanityManagementError('database', error.status === 503)
+          : new SanityManagementError(
+              tokenCreated || stage === 'credential_pending'
+                ? 'credential_ambiguous'
+                : 'provider_response',
+              stage !== 'credential_pending' && !projectCreated,
+              tokenCreated || stage === 'credential_pending' || projectCreated,
+            );
     observe(dependencies.observe, {
       stage,
       errorCode: known.code,
       retryable: known.retryable && !known.ambiguous,
       manualReview: known.ambiguous,
     });
-    return dependencies.store.fail({
-      code: known.code,
-      retryable: known.retryable && !known.ambiguous,
-      manualReview: known.ambiguous,
-    });
+    return persist(() =>
+      dependencies.store.fail({
+        code: known.code,
+        retryable: known.retryable && !known.ambiguous,
+        manualReview: known.ambiguous,
+      }),
+    );
   }
 }
 

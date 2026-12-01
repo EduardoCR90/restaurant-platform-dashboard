@@ -1,3 +1,5 @@
+import { HttpError } from '../../../shared/editor-service.ts';
+import { provisioningBackoff } from './provisioning-backoff.ts';
 import {
   restaurantProvisioningJob,
   type RestaurantProvisioningErrorCode,
@@ -89,6 +91,29 @@ function sanityChildOperation(
   return 'status' as const;
 }
 
+async function reconcileChild<T>(
+  operation: string,
+  run: () => Promise<T>,
+  status: () => Promise<T>,
+) {
+  try {
+    return await run();
+  } catch (error) {
+    if (
+      operation === 'status' ||
+      !(error instanceof RestaurantProvisioningStepError) ||
+      !error.retryable
+    )
+      throw error;
+    // The child may have persisted progress before the coordinator lost the response.
+    try {
+      return await status();
+    } catch {
+      throw error;
+    }
+  }
+}
+
 async function failChild(
   store: RestaurantProvisioningStore,
   code: 'sanity' | 'astro',
@@ -113,47 +138,74 @@ export async function runRestaurantProvisioning(
 ) {
   if (!claim.execute) return claim.job;
   let job = claim.job;
+  const persist = <T>(write: () => Promise<T>) =>
+    provisioningBackoff(write, (error) =>
+      error instanceof HttpError && error.status === 503 ? 0 : null,
+    );
   try {
     if (job.stage === 'sanity') {
       if (!dependencies.readiness.sanity)
         throw new RestaurantProvisioningStepError('configuration', true);
-      const sanity = await dependencies.children.sanity(
-        sanityChildOperation(job.sanity, requested),
-        job,
+      const operation = sanityChildOperation(job.sanity, requested);
+      const sanity = await reconcileChild(
+        operation,
+        () => dependencies.children.sanity(operation, job),
+        () => dependencies.children.sanity('status', job),
       );
       if (sanity.status === 'manual_review' || sanity.status === 'failed')
         return failChild(dependencies.store, 'sanity', sanity);
-      if (sanity.status !== 'succeeded') return dependencies.store.wait();
-      job = await dependencies.store.checkpoint('astro', {
-        restaurantId: sanity.restaurant_id,
-        integrationId: sanity.integration_id,
-      });
+      if (sanity.status !== 'succeeded') return await persist(() => dependencies.store.wait());
+      job = await persist(() =>
+        dependencies.store.checkpoint('astro', {
+          restaurantId: sanity.restaurant_id,
+          integrationId: sanity.integration_id,
+        }),
+      );
     }
 
     if (job.stage === 'astro') {
       if (!dependencies.readiness.astro)
         throw new RestaurantProvisioningStepError('configuration', true);
-      const astro = await dependencies.children.astro(
-        childOperation(job.astro?.status, job.astro?.retryable, requested),
-        job,
+      const operation = childOperation(job.astro?.status, job.astro?.retryable, requested);
+      const astro = await reconcileChild(
+        operation,
+        () => dependencies.children.astro(operation, job),
+        () => dependencies.children.astro('status', job),
       );
       if (astro.status === 'manual_review' || astro.status === 'failed')
         return failChild(dependencies.store, 'astro', astro);
-      if (astro.status !== 'succeeded') return dependencies.store.wait();
-      job = await dependencies.store.checkpoint('client_invitation', {
-        repository: astro.repository,
-        siteUrl: astro.site_url,
-      });
+      if (astro.status !== 'succeeded') return await persist(() => dependencies.store.wait());
+      job = await persist(() =>
+        dependencies.store.checkpoint('client_invitation', {
+          repository: astro.repository,
+          siteUrl: astro.site_url,
+        }),
+      );
     }
 
     if (job.stage === 'client_invitation') {
       if (!dependencies.readiness.invitations)
         throw new RestaurantProvisioningStepError('configuration', true);
-      job = await dependencies.store.prepareInvitation();
-      const userId = job.client_user_id
-        ? job.client_user_id
-        : (await dependencies.assignment.ensure(job.client_email)).userId;
-      return dependencies.store.complete(userId);
+      job = await persist(() => dependencies.store.prepareInvitation());
+      let userId = job.client_user_id;
+      if (!userId) {
+        try {
+          userId = (await dependencies.assignment.ensure(job.client_email)).userId;
+        } catch (error) {
+          if (
+            !(error instanceof RestaurantProvisioningStepError) ||
+            error.code !== 'invitation' ||
+            !error.retryable
+          )
+            throw error;
+          // Auth can accept the invitation before returning a failed response.
+          job = await persist(() => dependencies.store.prepareInvitation());
+          if (!job.client_user_id) throw error;
+          userId = job.client_user_id;
+        }
+      }
+      const confirmedUser = userId;
+      return await persist(() => dependencies.store.complete(confirmedUser));
     }
     return job;
   } catch (error) {
@@ -163,6 +215,10 @@ export async function runRestaurantProvisioning(
         retryable: error.retryable,
         manualReview: error.manualReview,
       });
-    return dependencies.store.fail({ code: 'database', retryable: true, manualReview: false });
+    return dependencies.store.fail({
+      code: 'database',
+      retryable: !(error instanceof HttpError) || error.status === 503,
+      manualReview: false,
+    });
   }
 }

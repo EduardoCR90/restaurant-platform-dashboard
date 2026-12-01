@@ -25,6 +25,8 @@ beforeAll(async () => {
     '202611010003_astro_provisioning.sql',
     '202611020001_restaurant_provisioning.sql',
     '202611030001_hybrid_sanity_admin.sql',
+    '202611050001_astro_hybrid_sanity_evidence.sql',
+    '20261201141022_provisioning_stability.sql',
   ])
     await db.exec(await readFile(`supabase/migrations/${migration}`, 'utf8'));
   await db.exec(`insert into auth.users values('${admin}'),('${owner}'),('${suspendedAdmin}');
@@ -173,6 +175,27 @@ describe('persistencia y permisos de aprovisionamiento', () => {
       ],
     );
     expect(result.rows[0].result).toMatchObject({ status: 'succeeded', stage: 'completed' });
+    const repeatedCompletion = await db.query<{ result: Record<string, unknown> }>(
+      'select public.admin_complete_sanity_provisioning($1,$2,$3,$4,$5) as result',
+      [
+        admin,
+        request,
+        lease,
+        'provider-token-id',
+        { key_version: 'v1', ciphertext: 'abc_DEF', iv: 'nonce_123' },
+      ],
+    );
+    expect(repeatedCompletion.rows[0].result).toEqual(result.rows[0].result);
+    await expect(
+      db.query('select public.admin_complete_sanity_provisioning($1,$2,$3,$4,$5)', [
+        admin,
+        request,
+        lease,
+        'different-token',
+        { key_version: 'v1', ciphertext: 'abc_DEF', iv: 'nonce_123' },
+      ]),
+    ).rejects.toThrow(/lease unavailable/);
+
     const integration = await db.query(
       `select r.status,i.external_project_id,i.external_dataset,c.key_version
        from public.sanity_provisioning_jobs j join public.restaurants r on r.id=j.restaurant_id
@@ -299,4 +322,25 @@ describe('persistencia y permisos de aprovisionamiento', () => {
       },
     ]);
   });
+});
+
+it('un lease vencido después del checkpoint de creación no autoriza otro POST', async () => {
+  const target = id(90);
+  const started = await claim(
+    'start',
+    startPayload({ request_id: target, slug: 'crash-test', project_id: 'r9876543210abcde' }),
+  );
+  const args = [admin, target, started.lease_token, 'project_creating'];
+  await db.query('select public.admin_checkpoint_sanity_provisioning($1,$2,$3,$4)', args);
+  await db.query('select public.admin_checkpoint_sanity_provisioning($1,$2,$3,$4)', args);
+  await db.query(
+    "update public.sanity_provisioning_jobs set lease_expires_at=now()-interval '1 second' where request_id=$1",
+    [target],
+  );
+  await expect(claim('retry', { request_id: target })).resolves.toMatchObject({
+    execute: false,
+    lease_token: null,
+    job: { status: 'manual_review', stage: 'project_creating' },
+  });
+  await expect(claim('retry', { request_id: target })).rejects.toThrow(/not safely retryable/);
 });

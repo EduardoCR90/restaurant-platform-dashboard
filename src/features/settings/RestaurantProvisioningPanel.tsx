@@ -24,6 +24,26 @@ const statusLabels = {
   manual_review: 'Revisión manual necesaria',
 } as const;
 
+const errorDetails: Record<string, string> = {
+  connection: 'El proveedor no respondió a tiempo o limitó las solicitudes.',
+  dispatch: 'GitHub no confirmó el workflow de inicialización.',
+  credentials: 'El proveedor rechazó la credencial del servidor.',
+  permissions: 'La credencial del servidor no tiene el permiso necesario.',
+  billing_or_quota: 'El proveedor rechazó la operación por el plan o la cuota.',
+  template_mismatch: 'El repositorio no coincide con la versión aprobada del template.',
+  repository_conflict: 'El repositorio existente no pudo verificarse para este restaurante.',
+  provider_conflict: 'El recurso del proveedor no coincide con los datos del alta.',
+  credential_ambiguous:
+    'Sanity pudo emitir el token. Revisa el token existente antes de continuar.',
+  credential_storage: 'Sanity emitió el token, pero no se pudo confirmar su almacenamiento.',
+  provider_response: 'No se pudo verificar el resultado del proveedor.',
+  database: 'No se pudo confirmar el último checkpoint en Supabase.',
+  configuration: 'Falta una configuración requerida del servidor.',
+  invitation: 'No se pudo confirmar la cuenta o invitación del cliente.',
+  pages: 'No se pudo confirmar la configuración de GitHub Pages.',
+  manifest: 'La evidencia del build no coincide con esta solicitud.',
+};
+
 export function RestaurantProvisioningPanel() {
   const workspace = useRestaurant();
   const [releases, setReleases] = useState<TemplateRelease[]>([]);
@@ -296,7 +316,30 @@ export function RestaurantProvisioningPanel() {
                   </li>
                 ))}
               </ol>
-              {current.error_code && <p>Categoría segura: {current.error_code}</p>}
+              {current.error_code &&
+                (() => {
+                  const child =
+                    current.error_code === 'sanity'
+                      ? current.sanity
+                      : current.error_code === 'astro'
+                        ? current.astro
+                        : null;
+                  const code = child?.error_code ?? current.error_code;
+                  return (
+                    <div>
+                      <p>{errorDetails[code] ?? 'No se pudo completar esta etapa del alta.'}</p>
+                      <p>
+                        <small>
+                          {code}
+                          {child && ` · ${child.stage}`} · Solicitud {current.request_id}
+                        </small>
+                      </p>
+                      {current.status === 'manual_review' && (
+                        <p>Verifica el recurso existente antes de volver a ejecutar esta etapa.</p>
+                      )}
+                    </div>
+                  );
+                })()}
               {current.sanity?.stage === 'awaiting_sanity_admin' && current.sanity.project_id && (
                 <div className="manual-checkpoint" role="status">
                   <p className="eyebrow">Acción manual pendiente</p>
