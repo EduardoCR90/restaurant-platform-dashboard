@@ -42,6 +42,7 @@ const astroSanityContractReady = {
   external_project_contract: true,
   provisioning_stability: true,
   restaurant_removal: true,
+  lifecycle_recreation: true,
 };
 const protections = {
   modules_protected: true,
@@ -194,6 +195,7 @@ test('apply upgrades Astro completion to the external Sanity project contract on
           external_project_contract: false,
           provisioning_stability: true,
           restaurant_removal: true,
+          lifecycle_recreation: true,
         },
       ];
     if (options.body.read_only) return [protections];
@@ -218,7 +220,12 @@ test('apply instala el checkpoint de estabilidad antes de desplegar código', as
     astroReady,
     completeReady,
     hybridReady,
-    { external_project_contract: true, provisioning_stability: false, restaurant_removal: true },
+    {
+      external_project_contract: true,
+      provisioning_stability: false,
+      restaurant_removal: true,
+      lifecycle_recreation: true,
+    },
     protections,
   ];
   await configureTemplateGovernance('apply', async (_path, { body }) => {
@@ -239,7 +246,12 @@ test('apply instala el flujo de eliminación sin ejecutarlo', async () => {
     astroReady,
     completeReady,
     hybridReady,
-    { external_project_contract: true, provisioning_stability: true, restaurant_removal: false },
+    {
+      external_project_contract: true,
+      provisioning_stability: true,
+      restaurant_removal: false,
+      lifecycle_recreation: false,
+    },
     protections,
   ];
   await configureTemplateGovernance('apply', async (_path, { body }) => {

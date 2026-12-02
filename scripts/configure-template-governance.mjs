@@ -69,7 +69,7 @@ export async function configureTemplateGovernance(operation, api) {
     method: 'POST',
     body: {
       query:
-        "select coalesce(regexp_replace(pg_get_functiondef(to_regprocedure('public.admin_complete_astro_provisioning(uuid,uuid,uuid,text)')),E'\\\\s+','','g') like '%i.external_project_id=coalesce(s.external_project_id,s.project_id)%',false) as external_project_contract, coalesce(pg_get_functiondef(to_regprocedure('public.admin_get_sanity_provisioning(uuid,uuid)')) like '%project_creating%',false) as provisioning_stability, to_regclass('app_private.restaurant_removals') is not null as restaurant_removal",
+        "select coalesce(regexp_replace(pg_get_functiondef(to_regprocedure('public.admin_complete_astro_provisioning(uuid,uuid,uuid,text)')),E'\\\\s+','','g') like '%i.external_project_id=coalesce(s.external_project_id,s.project_id)%',false) as external_project_contract, coalesce(pg_get_functiondef(to_regprocedure('public.admin_get_sanity_provisioning(uuid,uuid)')) like '%project_creating%',false) as provisioning_stability, to_regclass('app_private.restaurant_removals') is not null as restaurant_removal, to_regprocedure('app_private.guard_retired_provisioning()') is not null as lifecycle_recreation",
       read_only: true,
     },
   });
@@ -79,6 +79,8 @@ export async function configureTemplateGovernance(operation, api) {
   assert.equal(typeof provisioningStabilityReady, 'boolean');
   const restaurantRemovalReady = astroSanityContract[0].restaurant_removal;
   assert.equal(typeof restaurantRemovalReady, 'boolean');
+  const lifecycleRecreationReady = astroSanityContract[0].lifecycle_recreation;
+  assert.equal(typeof lifecycleRecreationReady, 'boolean');
   if (operation === 'inspect')
     return {
       status: 'inspected-read-only',
@@ -90,6 +92,7 @@ export async function configureTemplateGovernance(operation, api) {
       astroSanityContractReady,
       provisioningStabilityReady,
       restaurantRemovalReady,
+      lifecycleRecreationReady,
     };
   const catalog = JSON.parse(
     await readFile(new URL('../ops/template-releases.json', import.meta.url), 'utf8'),
@@ -196,6 +199,20 @@ export async function configureTemplateGovernance(operation, api) {
       body: {
         query: await readFile(
           new URL('../supabase/migrations/20261201145227_restaurant_removal.sql', import.meta.url),
+          'utf8',
+        ),
+      },
+    });
+
+  if (!lifecycleRecreationReady)
+    await api('database/query', {
+      method: 'POST',
+      body: {
+        query: await readFile(
+          new URL(
+            '../supabase/migrations/20261202105452_lifecycle_recreation.sql',
+            import.meta.url,
+          ),
           'utf8',
         ),
       },
