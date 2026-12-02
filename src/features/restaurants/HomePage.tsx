@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { useRestaurant } from './RestaurantProvider';
 import { modules } from '../../../shared/access';
+import { singletonIds } from '../../../shared/content';
 export function HomePage() {
   const { profile } = useAuth();
   const ctx = useRestaurant();
@@ -67,21 +68,21 @@ export function HomePage() {
             <p className="eyebrow">Lo esencial, a mano</p>
             {ctx.contentAllowed ? (
               <>
-                <Link to="/content/settings">
+                <Link to={`/content/settings/${singletonIds.settings}`}>
                   <span>
                     <strong>Información de tu restaurante</strong>
                     <small>Horarios, contacto y reservas</small>
                   </span>
                   <span aria-hidden="true">↗</span>
                 </Link>
-                <Link to="/content/story">
+                <Link to={`/content/story/${singletonIds.story}`}>
                   <span>
                     <strong>Historia</strong>
                     <small>Presenta tu restaurante y su cocina</small>
                   </span>
                   <span aria-hidden="true">↗</span>
                 </Link>
-                <Link to="/content/gallery">
+                <Link to={`/content/gallery/${singletonIds.gallery}`}>
                   <span>
                     <strong>Galería</strong>
                     <small>Elige las fotos de tu web</small>

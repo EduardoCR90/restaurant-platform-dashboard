@@ -657,6 +657,26 @@ test('el propietario navega con teclado y abre la configuración editorial a 320
 }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await mockedWorkspace(page);
+  await page.route(`https://${project}.supabase.co/functions/v1/content`, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const request = route.request().postDataJSON();
+    expect(request).toMatchObject({
+      action: 'get',
+      kind: 'settings',
+      id: 'restaurant-settings',
+      restaurantId,
+    });
+    await route.fulfill({
+      json: {
+        id: 'restaurant-settings',
+        kind: 'settings',
+        visualContractVersion: 2,
+        draftRev: null,
+        publishedRev: null,
+        document: {},
+      },
+    });
+  });
   await page.goto('/');
   const menu = page.getByRole('button', { name: 'Menú', exact: true });
   await menu.focus();
@@ -669,7 +689,8 @@ test('el propietario navega con teclado y abre la configuración editorial a 320
   await expect(menu).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await page.getByRole('link', { name: /Información de tu restaurante/ }).click();
-  await expect(page).toHaveURL(/\/content\/settings$/);
+  await expect(page).toHaveURL(/\/content\/settings\/restaurant-settings$/);
+  await expect(page.getByText('Nuevo · sin guardar')).toBeVisible();
 });
 
 test('un cliente crea, edita y publica la primera historia desde un dataset vacío simulado', async ({
