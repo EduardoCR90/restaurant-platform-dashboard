@@ -56,7 +56,12 @@ export function Layout() {
       </aside>
       <div className="workspace-body">
         <header className="topbar">
-          <button className="mobile-menu" onClick={() => dialog.current?.showModal()}>
+          <button
+            className="mobile-menu"
+            aria-haspopup="dialog"
+            aria-controls="workspace-menu"
+            onClick={() => dialog.current?.showModal()}
+          >
             Menú
           </button>
           <div className="restaurant-switch">
@@ -104,7 +109,12 @@ export function Layout() {
           Restaurant Platform <span>La gestión, con intención.</span>
         </footer>
       </div>
-      <dialog ref={dialog} className="mobile-dialog">
+      <dialog
+        ref={dialog}
+        id="workspace-menu"
+        aria-label="Menú del restaurante"
+        className="mobile-dialog"
+      >
         <button className="close-dialog" onClick={() => dialog.current?.close()}>
           Cerrar menú
         </button>

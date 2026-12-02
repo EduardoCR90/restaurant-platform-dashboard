@@ -193,8 +193,10 @@ export function ContentEditor() {
     async function load() {
       const restaurantId = ctx.restaurant!.id;
       const [categories, dishes, doc] = await Promise.all([
-        contentApi.list({ restaurantId, action: 'list', kind: 'category' }),
-        contentApi.list({ restaurantId, action: 'list', kind: 'dish' }),
+        kind === 'page' || kind === 'dish'
+          ? contentApi.list({ restaurantId, action: 'list', kind: 'category' })
+          : [],
+        kind === 'page' ? contentApi.list({ restaurantId, action: 'list', kind: 'dish' }) : [],
         id === 'new'
           ? Promise.resolve(null)
           : contentApi.document({ restaurantId, action: 'get', kind: kind!, id: id! }),
@@ -290,7 +292,7 @@ export function ContentEditor() {
     if (busy || !kind || !ctx.restaurant || !snapshot?.draftRev || dirty) return;
     if (
       !window.confirm(
-        '¿Publicar este borrador? La web lo incorporará en su próxima reconstrucción.',
+        '¿Publicar este borrador? Los cambios aparecerán cuando la web termine de actualizarse.',
       )
     )
       return;
@@ -314,7 +316,7 @@ export function ContentEditor() {
       baseline.current = normalizeDocument(kind, next.document);
       setDocument(baseline.current);
       setDirty(false);
-      setMessage('Contenido publicado en Sanity. La web cambiará al finalizar su reconstrucción.');
+      setMessage('Publicación guardada. Puedes seguir la actualización de la web en esta página.');
     } catch (e) {
       if (mounted.current) setError(e instanceof Error ? e.message : 'No se pudo publicar');
     } finally {
@@ -336,11 +338,11 @@ export function ContentEditor() {
             : '¿Descartar este documento nunca publicado? Se eliminará únicamente su borrador y los cambios locales.'
           : '¿Descartar los cambios locales sin guardar?'
         : action === 'withdraw'
-          ? '¿Retirar de publicación? Se conservarán todos los datos. La web cambiará tras reconstruirse.' +
+          ? '¿Ocultar este contenido? Se conservará y podrás volver a publicarlo.' +
             (kind === 'category'
               ? ' Sus platos también dejarán de mostrarse hasta recuperar la categoría.'
               : '')
-          : '¿Volver a publicar? Se incorporará el borrador guardado, si existe. La web cambiará al finalizar su reconstrucción.';
+          : '¿Volver a publicar? Se incorporará el borrador guardado, si existe. Los cambios aparecerán cuando la web termine de actualizarse.';
     if (!window.confirm(text)) return;
     if (action === 'discard' && !snapshot?.draftRev) {
       setDocument(baseline.current);
@@ -385,8 +387,8 @@ export function ContentEditor() {
             ? 'Borrador descartado. Se ha recuperado la versión anterior.'
             : 'Borrador descartado. Puedes crear uno nuevo.'
           : action === 'withdraw'
-            ? 'Contenido retirado en Sanity. La web lo ocultará tras su reconstrucción.'
-            : 'Contenido publicado de nuevo en Sanity. La web cambiará tras su reconstrucción.',
+            ? 'Retirada guardada. El contenido se ocultará al actualizarse la web.'
+            : 'Publicación guardada. Puedes seguir la actualización de la web en esta página.',
       );
     } catch (e) {
       if (mounted.current)
@@ -450,7 +452,7 @@ export function ContentEditor() {
               {dirty
                 ? 'Cambios locales sin guardar'
                 : snapshot?.draftRev
-                  ? 'Borrador guardado en Sanity'
+                  ? 'Borrador guardado'
                   : 'Sin cambios locales'}
             </span>
           </div>
@@ -461,8 +463,8 @@ export function ContentEditor() {
             <p>Publica o descarta el borrador pendiente antes de retirar el contenido.</p>
           )}
           <p className="muted">
-            Los estados se refieren a Sanity. La web se actualiza al finalizar su reconstrucción.
-            Retirar una categoría oculta también sus platos.
+            Guardar un borrador no cambia tu web. Después de publicar, consulta «Actualización de la
+            web».
           </p>
           {(!error || Object.keys(document).length > 0) && (
             <form className="editor-form" onSubmit={save}>

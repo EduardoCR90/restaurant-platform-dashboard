@@ -9,7 +9,7 @@ import { githubKeys } from '../_shared/github-jwks.ts';
 Deno.serve(
   handler(
     async (request) => {
-      const input = await limitedJson(request);
+      const input = await limitedJson(request, 1024 * 1024);
       if (
         typeof input === 'object' &&
         input !== null &&

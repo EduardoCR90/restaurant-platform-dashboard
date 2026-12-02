@@ -247,7 +247,7 @@ test('selección autorizada, edición, guardado y publicación (API de ensayo)',
   );
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Publicar cambios ↗' }).click();
-  await expect(page.getByRole('status')).toContainText('Contenido publicado en Sanity');
+  await expect(page.getByRole('status')).toContainText('Publicación guardada');
   await page.getByLabel('Restaurante', { exact: true }).selectOption(b);
   await expect(
     page.getByRole('heading', { name: 'Segundo restaurante', exact: true }),
@@ -404,7 +404,7 @@ test('preset personalizado se guarda como borrador y se publica sin cambiar perm
   await page.getByRole('button', { name: 'Publicar cambios ↗' }).click();
   await expect(
     page.getByText(
-      'Contenido publicado en Sanity. La web cambiará al finalizar su reconstrucción.',
+      'Publicación guardada. Puedes seguir la actualización de la web en esta página.',
     ),
   ).toBeVisible();
   expect(published).toBe(true);
@@ -652,6 +652,47 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   await expect(page.getByRole('cell', { name: 'eduardocr90.github.io' })).toBeVisible();
 });
 
+test('el propietario navega con teclado y abre la configuración editorial a 320 px', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await mockedWorkspace(page);
+  await page.route(`https://${project}.supabase.co/functions/v1/content`, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const request = route.request().postDataJSON();
+    expect(request).toMatchObject({
+      action: 'get',
+      kind: 'settings',
+      id: 'restaurant-settings',
+      restaurantId,
+    });
+    await route.fulfill({
+      json: {
+        id: 'restaurant-settings',
+        kind: 'settings',
+        visualContractVersion: 2,
+        draftRev: null,
+        publishedRev: null,
+        document: {},
+      },
+    });
+  });
+  await page.goto('/');
+  const menu = page.getByRole('button', { name: 'Menú', exact: true });
+  await menu.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Menú del restaurante' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'Contenido' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(menu).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByRole('link', { name: /Información de tu restaurante/ }).click();
+  await expect(page).toHaveURL(/\/content\/settings\/restaurant-settings$/);
+  await expect(page.getByText('Nuevo · sin guardar')).toBeVisible();
+});
+
 test('un cliente crea, edita y publica la primera historia desde un dataset vacío simulado', async ({
   page,
 }) => {
@@ -661,9 +702,14 @@ test('un cliente crea, edita y publica la primera historia desde un dataset vac�
   let publishedRev: string | null = null;
   let document: Record<string, unknown> = {};
   const actions: string[] = [];
+  const menuRequests: string[] = [];
   await page.route(`https://${project}.supabase.co/functions/v1/content`, async (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     const req = route.request().postDataJSON();
+    if (req.action === 'list' && ['category', 'dish'].includes(req.kind)) {
+      menuRequests.push(req.kind);
+      return route.fulfill({ status: 503, json: { error: 'Carta no disponible en el fixture' } });
+    }
     if (req.kind !== 'story') return route.fallback();
     expect(req.restaurantId).toBe(restaurantId);
     expect(req.id).toBe(id);
@@ -697,7 +743,8 @@ test('un cliente crea, edita y publica la primera historia desde un dataset vac�
   await expect(page.getByRole('button', { name: 'Publicar cambios' })).toBeEnabled();
   page.once('dialog', (dialog) => void dialog.accept());
   await page.getByRole('button', { name: 'Publicar cambios' }).click();
-  await expect(page.getByText('Contenido publicado en Sanity.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Publicación guardada.', { exact: false })).toBeVisible();
+  expect(menuRequests).toEqual([]);
   expect(actions[0]).toBe('get');
   expect(actions.filter((action) => action !== 'get')).toEqual(['save', 'save', 'publish']);
 });

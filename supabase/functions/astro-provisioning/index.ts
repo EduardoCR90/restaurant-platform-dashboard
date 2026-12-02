@@ -102,7 +102,7 @@ function provisioningStore(
 Deno.serve(
   handler(
     async (request) => {
-      const raw = await limitedJson(request);
+      const raw = await limitedJson(request, 64 * 1024);
       const environment = (name: string) => Deno.env.get(name);
       const { url, key } = adminSupabaseConfiguration(environment);
       const admin = createClient(url, key, {

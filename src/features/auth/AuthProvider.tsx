@@ -27,23 +27,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     let sequence = 0;
+    let verifiedUserId: string | null = null;
     async function sync(next: Session | null) {
       const current = ++sequence;
       if (!active) return;
-      setLoading(true);
+      const nextUserId = next?.user.id ?? null;
+      if (!nextUserId || nextUserId !== verifiedUserId) {
+        verifiedUserId = null;
+        setLoading(!!next);
+        setProfile(null);
+      }
       setSession(next);
-      setProfile(null);
       setError(configurationError);
       try {
         if (next) {
-          const { error } = await supabase.auth.getUser();
-          if (error) throw new Error('Sesión caducada. Vuelve a iniciar sesión.');
+          const { data, error } = await supabase.auth.getUser(next.access_token);
+          if (error || data.user?.id !== next.user.id)
+            throw new Error('No se pudo verificar tu sesión. Vuelve a iniciar sesión.');
           const p = await loadProfile(next.user.id);
-          if (active && current === sequence) setProfile(p);
+          if (active && current === sequence) {
+            verifiedUserId = p ? next.user.id : null;
+            setProfile(p);
+          }
         }
       } catch (e) {
-        if (active && current === sequence)
+        if (active && current === sequence) {
+          verifiedUserId = null;
+          setProfile(null);
           setError(e instanceof Error ? e.message : 'No se pudo comprobar el acceso');
+        }
       } finally {
         if (active && current === sequence) setLoading(false);
       }
