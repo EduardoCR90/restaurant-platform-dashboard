@@ -724,10 +724,12 @@ select {
     display: none;
   }
   .restaurant-switch {
-    max-width: calc(100% - 100px);
+    min-width: 0;
     flex: 1;
   }
   .restaurant-switch select {
+    width: 100%;
+    min-width: 0;
     font-size: 0.95rem;
   }
   main#main {

@@ -18,39 +18,69 @@ export function PublicationStatus({
 }) {
   const [items, setItems] = useState<Publication[]>([]);
   const [error, setError] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     let active = true;
+    let inFlight = false;
     let timer: ReturnType<typeof setTimeout>;
     setItems([]);
     setError(false);
+    setChecking(true);
     async function load() {
+      if (inFlight) return;
+      clearTimeout(timer);
+      inFlight = true;
       try {
         const result = await listPublications(restaurantId, documentId);
-        if (active) {
-          setItems(result);
-          setError(false);
+        if (!active) return;
+        setItems(result);
+        setError(false);
+        if (
+          !document.hidden &&
+          result.some(({ state }) =>
+            ['publishing_sanity', 'awaiting_deployment', 'deploying'].includes(state),
+          )
+        ) {
+          timer = setTimeout(() => {
+            if (!document.hidden) void load();
+          }, 8000);
         }
       } catch {
-        if (active) setError(true);
+        if (active) {
+          setItems([]);
+          setError(true);
+        }
       } finally {
-        if (active) timer = setTimeout(() => void load(), 8000);
+        inFlight = false;
+        if (active) setChecking(false);
       }
     }
+    function onVisibilityChange() {
+      if (document.hidden) clearTimeout(timer);
+      else void load();
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange);
     void load();
     return () => {
       active = false;
       clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [restaurantId, documentId, refresh, publishing]);
+  }, [restaurantId, documentId, refresh, publishing, retry]);
   return (
     <section aria-label="Actualización de la web" className="publication-status">
       <h2>Actualización de la web</h2>
-      {publishing && <p role="status">Publicando en Sanity…</p>}
+      {publishing && <p role="status">Guardando publicación…</p>}
       {error && (
-        <p role="status">
-          No se puede consultar el estado ahora. Puedes seguir editando; no se ha confirmado una
-          actualización de la web.
-        </p>
+        <>
+          <p role="status">No se puede consultar el estado ahora. Puedes seguir editando.</p>
+        </>
+      )}
+      {(error || items.some((item) => item.state === 'deployment_error')) && (
+        <button type="button" onClick={() => setRetry((previous) => previous + 1)}>
+          Consultar de nuevo
+        </button>
       )}
       <div aria-live="polite" aria-atomic="true">
         {items.slice(0, documentId ? 1 : 3).map((item) => (
@@ -70,7 +100,8 @@ export function PublicationStatus({
             )}
           </div>
         ))}
-        {!items.length && !error && !publishing && (
+        {checking && !publishing && <p>Consultando el estado…</p>}
+        {!items.length && !error && !publishing && !checking && (
           <p className="muted">
             Aquí aparecerá el estado de las próximas publicaciones. Guardar un borrador no actualiza
             la web.

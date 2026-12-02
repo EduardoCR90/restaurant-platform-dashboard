@@ -1,6 +1,9 @@
 import { HttpError } from '../../../shared/editor-service.ts';
 import { ZodError } from 'zod';
-export async function limitedJson(request: Request) {
+export async function limitedJson(request: Request, maxBytes = 12 * 1024 * 1024) {
+  const declaredBytes = request.headers.get('Content-Length');
+  if (declaredBytes !== null && Number(declaredBytes) > maxBytes)
+    throw new HttpError(413, 'Petición demasiado grande');
   const reader = request.body?.getReader();
   if (!reader) throw new HttpError(400, 'Falta el cuerpo');
   const chunks: Uint8Array[] = [];
@@ -9,7 +12,7 @@ export async function limitedJson(request: Request) {
     const { value, done } = await reader.read();
     if (done) break;
     size += value.length;
-    if (size > 12 * 1024 * 1024) {
+    if (size > maxBytes) {
       await reader.cancel();
       throw new HttpError(413, 'Petición demasiado grande');
     }

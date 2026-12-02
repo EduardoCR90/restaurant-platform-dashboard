@@ -31,6 +31,8 @@ npm run check:edge # requiere Deno 2
 
 ## Guías
 
+- [Incorporar al primer cliente, publicar y conectar su dominio](docs/first-client.md).
+
 - [Arquitectura y decisiones](docs/architecture.md).
 - [Configurar Supabase, SQL, usuarios y funciones](docs/supabase.md).
 - [Roles, RLS y límites de confianza](docs/security.md).

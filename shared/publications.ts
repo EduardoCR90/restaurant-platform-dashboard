@@ -24,26 +24,26 @@ export const publicationSchema = z.object({
 });
 export type Publication = z.infer<typeof publicationSchema>;
 export const publicationLabels: Record<Publication['state'], string> = {
-  publishing_sanity: 'Publicando en Sanity',
-  awaiting_deployment: 'Publicado en Sanity, pendiente de despliegue',
-  deploying: 'Despliegue en curso',
+  publishing_sanity: 'Guardando publicación',
+  awaiting_deployment: 'Publicación guardada. Web pendiente de actualización',
+  deploying: 'Actualizando la web',
   updated: 'Web actualizada',
-  sanity_error: 'Error al publicar en Sanity',
-  deployment_error: 'Error al desplegar la web',
+  sanity_error: 'No se pudo confirmar la publicación',
+  deployment_error: 'No se pudo actualizar la web',
 };
 export const publicationErrors: Record<string, string> = {
   not_configured: 'El seguimiento de esta web necesita configuración del administrador.',
   run_not_found:
-    'No se ha podido confirmar un despliegue que incluya esta publicación. Revisa el disparador antes de reconstruir la web.',
+    'No se ha podido confirmar que la web incluya este cambio. Contacta con soporte para revisarlo.',
   dispatch_failed:
-    'GitHub no aceptó el inicio del despliegue. El contenido sigue publicado en Sanity.',
+    'La web no pudo empezar a actualizarse. Tu publicación se conserva. Contacta con soporte.',
   deployment_failed:
-    'La actualización de la web ha fallado. El contenido sigue guardado en Sanity.',
-  deployment_expired: 'El despliegue no ha confirmado su finalización. La edición puede continuar.',
+    'La web no pudo actualizarse. Tu publicación se conserva. Contacta con soporte.',
+  deployment_expired: 'La web todavía no ha confirmado el cambio. Puedes seguir editando.',
   sanity_rejected:
-    'Sanity no confirmó la operación. Recarga el documento antes de intentarlo de nuevo.',
+    'No se pudo confirmar la operación. Recarga el documento y revisa su estado antes de intentarlo otra vez.',
   sanity_confirmation_missing:
-    'No se pudo confirmar el resultado en Sanity. Recarga y revisa antes de repetir la publicación.',
+    'No se pudo confirmar la operación. Recarga el documento y revisa su estado antes de intentarlo otra vez.',
 };
 export async function revisionFingerprint(
   project: string,

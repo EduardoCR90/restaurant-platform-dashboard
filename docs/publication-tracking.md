@@ -22,14 +22,14 @@ No se consulta ni se asume que el último workflow corresponde a la publicación
 
 ## Estados y fallos
 
-- Publicando en Sanity: registro previo a la mutación y señal inmediata en UI.
-- Publicado en Sanity, pendiente de despliegue: revisión aceptada y registrada.
-- Despliegue en curso: esa revisión, o su sucesora verificada, pertenece a la instantánea de una build.
+- Guardando publicación: registro previo a la mutación y señal inmediata en UI.
+- Publicación guardada. Web pendiente de actualización: revisión aceptada y registrada.
+- Actualizando la web: esa revisión, o su sucesora verificada, pertenece a la instantánea de una build.
 - Web actualizada: el run que contiene esa instantánea informa éxito del job Pages y sus comprobaciones.
-- Error al publicar en Sanity: rechazo o resultado no confirmado; hay que recargar antes de repetir.
-- Error al desplegar la web: fallo correlacionado, destino sin configurar o falta de confirmación tras 30 minutos.
+- No se pudo confirmar la publicación: rechazo o resultado no confirmado; hay que recargar antes de repetir.
+- No se pudo actualizar la web: fallo correlacionado, destino sin configurar o falta de confirmación tras 30 minutos.
 
-La pérdida de confirmación de Sanity expira a los 2 minutos. Los estados se reconcilian al consultar (cada 8 segundos mientras se muestra el panel) y al recibir informes; no requieren cron. Una evidencia válida posterior recupera una operación que antes había expirado. Un error de OIDC, JWKS o comunicación no reintenta escrituras ni despliegues y no confirma la web. El workflow conserva el despliegue aunque falle solo el informe; deja una advertencia segura y el dashboard explica la falta de confirmación. Cancelaciones completas o builds que fallan antes de leer Sanity pueden no aportar evidencia; expiran como no confirmadas.
+La pérdida de confirmación de Sanity expira a los 2 minutos. Los estados se reconcilian al consultar (cada 8 segundos mientras haya operaciones pendientes y la pestaña esté visible, al volver a la pestaña o al consultar manualmente) y al recibir informes; no requieren cron. Una evidencia válida posterior recupera una operación que antes había expirado. Un error de OIDC, JWKS o comunicación no reintenta escrituras ni despliegues y no confirma la web. El workflow conserva el despliegue aunque falle solo el informe; deja una advertencia segura y el dashboard explica la falta de confirmación. Cancelaciones completas o builds que fallan antes de leer Sanity pueden no aportar evidencia; expiran como no confirmadas.
 
 El panel aparece en el resumen, los listados y el documento. El despliegue no bloquea la edición. Las operaciones anteriores a esta iteración no se inventan ni se importan al historial.
 

@@ -40,23 +40,25 @@ export function HomePage() {
                       : 'Equipo'}
               </p>
             </div>
-            <div>
-              <p className="eyebrow">Conexiones</p>
-              {ctx.data?.integrations
-                .filter((i) => i.restaurant_id === ctx.restaurant?.id)
-                .map((i) => (
-                  <p key={i.id}>
-                    Sanity <span className="badge">Configurada en plataforma</span>
-                    <small className="muted">
-                      Proyecto {i.external_project_id} · {i.external_dataset}
-                    </small>
-                  </p>
-                ))}
-              {!ctx.data?.integrations.some((i) => i.restaurant_id === ctx.restaurant?.id) && (
-                <p>Sin integración editorial visible para tu cuenta.</p>
-              )}
-              <p className="muted">La conectividad se comprueba al abrir el editor.</p>
-            </div>
+            {ctx.data?.admin && (
+              <div>
+                <p className="eyebrow">Conexiones</p>
+                {ctx.data?.integrations
+                  .filter((i) => i.restaurant_id === ctx.restaurant?.id)
+                  .map((i) => (
+                    <p key={i.id}>
+                      Sanity <span className="badge">Configurada en plataforma</span>
+                      <small className="muted">
+                        Proyecto {i.external_project_id} · {i.external_dataset}
+                      </small>
+                    </p>
+                  ))}
+                {!ctx.data?.integrations.some((i) => i.restaurant_id === ctx.restaurant?.id) && (
+                  <p>Sin integración editorial visible para tu cuenta.</p>
+                )}
+                <p className="muted">La conectividad se comprueba al abrir el editor.</p>
+              </div>
+            )}
           </section>
           {ctx.contentAllowed && (
             <PublicationStatus key={ctx.restaurant.id} restaurantId={ctx.restaurant.id} />
@@ -65,6 +67,27 @@ export function HomePage() {
             <p className="eyebrow">Lo esencial, a mano</p>
             {ctx.contentAllowed ? (
               <>
+                <Link to="/content/settings">
+                  <span>
+                    <strong>Información de tu restaurante</strong>
+                    <small>Horarios, contacto y reservas</small>
+                  </span>
+                  <span aria-hidden="true">↗</span>
+                </Link>
+                <Link to="/content/story">
+                  <span>
+                    <strong>Historia</strong>
+                    <small>Presenta tu restaurante y su cocina</small>
+                  </span>
+                  <span aria-hidden="true">↗</span>
+                </Link>
+                <Link to="/content/gallery">
+                  <span>
+                    <strong>Galería</strong>
+                    <small>Elige las fotos de tu web</small>
+                  </span>
+                  <span aria-hidden="true">↗</span>
+                </Link>
                 <Link to="/content/page">
                   <span>
                     <strong>El contenido de tu web</strong>
@@ -81,7 +104,10 @@ export function HomePage() {
                 </Link>
               </>
             ) : (
-              <p>El acceso editorial requiere un rol autorizado y el módulo contratado y activo.</p>
+              <p>
+                La edición no está disponible para tu cuenta. Si necesitas editar la web, contacta
+                con soporte.
+              </p>
             )}
             <Link to="/modules">
               <span>
@@ -102,14 +128,6 @@ export function HomePage() {
               </span>
               ↗
             </Link>
-          </section>
-          <section className="empty-note">
-            <p className="eyebrow">La información que importa</p>
-            <h2>Sin cifras inventadas.</h2>
-            <p>
-              Las reservas y la analítica aparecerán aquí cuando esos módulos estén disponibles y
-              tengan datos reales.
-            </p>
           </section>
         </>
       )}
