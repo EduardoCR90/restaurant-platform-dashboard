@@ -1,0 +1,129 @@
+name: Salitre Free read-only check
+on:
+  push:
+    branches: [ops/salitre-free-readonly]
+    paths: [.github/workflows/salitre-free-readonly.yml]
+permissions:
+  contents: read
+concurrency:
+  group: supabase-edge-wanrzgumoamryuybmopa
+  cancel-in-progress: false
+jobs:
+  inspect:
+    if: github.repository == 'EduardoCR90/restaurant-platform-dashboard' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.122.0
+      - name: Check existing credentials using fixed Sanity GET requests
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_TELEMETRY_DISABLED: 'true'
+        shell: bash
+        run: |
+          project=wanrzgumoamryuybmopa
+          name="salitre-free-readonly-${GITHUB_RUN_ID}"
+          cd "$(mktemp -d)"
+          mkdir -p "supabase/functions/$name"
+          printf 'project_id = "salitre-free-readonly"\n' > supabase/config.toml
+          nonce="$(openssl rand -hex 32)"
+          echo "::add-mask::$nonce"
+          hash="$(printf '%s' "$nonce" | sha256sum | cut -d' ' -f1)"
+          expires="$(($(date +%s) + 360))"
+          cat > "supabase/functions/$name/index.ts" <<'TS'
+          const id = 'hfa8zkyw';
+          const projects = 'https://api.sanity.io/v2021-06-07/projects/' + id;
+          const access = 'https://api.sanity.io/v2025-07-11/access/project/' + id;
+          const query = 'https://' + id + '.api.sanity.io/v2025-02-19/data/query/production';
+          const knownRoles = ['administrator', 'viewer', 'editor', 'developer', 'deploy-studio', 'contributor'];
+          const permissionNames = ['manageProject', 'manageDatasets', 'readAll', 'writeAll', 'read', 'write', 'create', 'update', 'delete', 'deployStudio'];
+          const roleNames = (value: any) => Array.isArray(value) ? knownRoles.filter((name) =>
+            value.some((role) => name === (typeof role === 'string' ? role : role?.name))) : [];
+          async function get(url: string, token?: string) {
+            try {
+              const response = await fetch(url, {
+                method: 'GET', headers: token ? {Authorization: 'Bearer ' + token} : {},
+                redirect: 'error', signal: AbortSignal.timeout(6000),
+              });
+              return {status: response.status, data: response.ok ? await response.json() : null};
+            } catch {
+              return {status: 0, data: null};
+            }
+          }
+          Deno.serve(async (req) => {
+            if (req.method !== 'POST' || Date.now() >= __EXPIRES__ * 1000)
+              return new Response(null, {status: 404});
+            const nonce = req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
+            if (!/^[a-f0-9]{64}$/.test(nonce)) return new Response(null, {status: 404});
+            const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(nonce)));
+            if (Array.from(digest, b => b.toString(16).padStart(2, '0')).join('') !== '__HASH__')
+              return new Response(null, {status: 404});
+            try {
+              const editorial = JSON.parse(Deno.env.get('SANITY_TOKENS') || '{}')['f7039e94-1f75-4126-ba19-ccc1e00cd937'];
+              if (typeof editorial !== 'string' || !editorial) return Response.json({configured:false});
+              const provisioner = Deno.env.get('SANITY_PROVISIONER_TOKEN')?.trim();
+              const draft = query + '?' + new URLSearchParams({query:'count(*)', perspective:'drafts'});
+              const publicUrl = query + '?' + new URLSearchParams({query:'count(*)', perspective:'published'});
+              const paths = [
+                get(projects + '?includeMembers=true&includeFeatures=false',editorial),
+                get(projects + '/permissions',editorial),
+                get(publicUrl,editorial), get(draft,editorial), get(draft),
+              ];
+              if (provisioner)
+                paths.push(get(projects + '/tokens',provisioner), get(access + '/roles',provisioner),
+                  get(access + '/users?limit=1',provisioner), get(projects + '/datasets',provisioner),
+                  get(projects + '/permissions',provisioner));
+              const [self, perms, published, drafts, anonymousDrafts, tokens, roles, users, datasets, management] = await Promise.all(paths);
+              const members = Array.isArray(self.data?.members) ? self.data.members : [];
+              const caller = members.find((m: any) => m.isCurrentUser === true);
+              const inventory = Array.isArray(tokens?.data) ? tokens.data : [];
+              const callerToken = caller?.id ? inventory.find((t: any) => t.projectUserId === caller.id) : undefined;
+              return Response.json({
+                configured: true,
+                editorial: {
+                  project: self.status, identity: caller?.isRobot === true ? 'project robot' : caller?.isRobot === false ? 'human' : null,
+                  roles: roleNames(caller?.roles ?? callerToken?.roles),
+                  permissionsStatus: perms.status,
+                  permissions: Array.isArray(perms.data) ? permissionNames.filter(p => perms.data.includes(p)) : [],
+                  publishedRead: published.status, draftPerspective: drafts.status, anonymousDraftPerspective: anonymousDrafts.status,
+                },
+                management: {
+                  configured: !!provisioner, listTokens: tokens?.status, listRoles: roles?.status, listUsers: users?.status,
+                  listDatasets: datasets?.status, productionPublic: Array.isArray(datasets?.data) ? datasets.data.some((d: any) => d.name === 'production' && (d.aclMode === 'public' || d.visibility === 'public')) : null,
+                  permissionsStatus: management?.status,
+                  permissions: Array.isArray(management?.data) ? permissionNames.filter(p => management.data.includes(p)) : [],
+                  projectRoles: Array.isArray(roles?.data?.data) ? roles.data.data.filter((role: any) => knownRoles.includes(role.name)).map((r: any) => ({
+                    role: r.name, people: r.appliesToUsers === true, robots: r.appliesToRobots === true,
+                  })) : [],
+                  tokenRoleCounts: Object.fromEntries(knownRoles.map(role => [
+                    role, inventory.filter((token: any) => roleNames(token.roles ?? [token.roleName]).includes(role)).length,
+                  ]).filter(([,count]) => count > 0)),
+                },
+              });
+            } catch {
+              return Response.json({diagnosticError:true}, {status:500});
+            }
+          });
+          TS
+          sed -i -e "s/__HASH__/$hash/" -e "s/__EXPIRES__/$expires/" "supabase/functions/$name/index.ts"
+          cleanup() {
+            local rc=$?
+            if supabase functions delete "$name" --project-ref "$project" --yes >/dev/null 2>&1; then
+              echo 'Temporary probe removed'
+            else
+              echo 'Temporary probe cleanup failed'
+              rc=1
+            fi
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          supabase functions deploy "$name" --project-ref "$project" --use-api --no-verify-jwt
+          status="$(curl -sS --max-time 25 -o result.json -w '%{http_code}' -X POST -H "Authorization: Bearer $nonce" "https://$project.supabase.co/functions/v1/$name")"
+          printf 'Probe HTTP %s\n' "$status"
+          if [[ "$status" = 200 ]]; then
+            jq -c '{configured,editorial,management}' result.json
+          else
+            exit 1
+          fi
