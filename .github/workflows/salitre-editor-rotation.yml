@@ -1,0 +1,73 @@
+name: Rotate Salitre editorial credential and prepare one draft
+on:
+  push:
+    branches: [ops/salitre-editor-rotation]
+    paths: [.github/workflows/salitre-editor-rotation.yml]
+permissions:
+  contents: read
+concurrency:
+  group: supabase-edge-wanrzgumoamryuybmopa
+  cancel-in-progress: false
+jobs:
+  rotate:
+    if: github.repository == 'EduardoCR90/restaurant-platform-dashboard' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno check --config supabase/functions/deno.json ops/salitre-editor-rotation/index.ts
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.122.0
+      - name: Activate Editor and verify one unpublished draft
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_TELEMETRY_DISABLED: 'true'
+        shell: bash
+        run: |
+          project=wanrzgumoamryuybmopa
+          name="salitre-editor-rotation-${GITHUB_RUN_ID}"
+          mkdir -p "supabase/functions/$name"
+          nonce="$(openssl rand -hex 32)"
+          echo "::add-mask::$nonce"
+          hash="$(printf '%s' "$nonce" | sha256sum | cut -d' ' -f1)"
+          expires="$(($(date +%s) + 360))"
+          cat > "supabase/functions/$name/index.ts" <<'TS'
+          import { rotate } from '../../../ops/salitre-editor-rotation/index.ts';
+          Deno.serve(async (req) => {
+            if (req.method !== 'POST' || Date.now() >= __EXPIRES__ * 1000)
+              return new Response(null, {status: 404});
+            const nonce = req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
+            if (!/^[a-f0-9]{64}$/.test(nonce)) return new Response(null, {status: 404});
+            const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(nonce)));
+            if (Array.from(digest, b => b.toString(16).padStart(2, '0')).join('') !== '__HASH__')
+              return new Response(null, {status: 404});
+            return Response.json(await rotate());
+          });
+          TS
+          sed -i -e "s/__HASH__/$hash/" -e "s/__EXPIRES__/$expires/" "supabase/functions/$name/index.ts"
+          cleanup() {
+            local rc=$?
+            if supabase functions delete "$name" --project-ref "$project" --yes >/dev/null 2>&1; then
+              echo 'Temporary rotation function removed'
+            else
+              echo 'Temporary rotation function cleanup failed'
+              rc=1
+            fi
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          supabase functions deploy "$name" --project-ref "$project" --use-api --no-verify-jwt --import-map supabase/functions/deno.json
+          status="$(curl -sS --max-time 95 -o result.json -w '%{http_code}' -X POST -H "Authorization: Bearer $nonce" "https://$project.supabase.co/functions/v1/$name")"
+          printf 'Rotation HTTP %s\n' "$status"
+          if [[ "$status" = 200 ]]; then
+            jq -c '{result,phase,category,token_issued,viewer_restored,viewer_retained,draft,published_unchanged}' result.json
+            jq -e '.result == "editor_active"' result.json >/dev/null
+          else
+            exit 1
+          fi
