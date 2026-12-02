@@ -40,6 +40,7 @@ beforeAll(async () => {
     '202611050001_astro_hybrid_sanity_evidence.sql',
     '20261201141022_provisioning_stability.sql',
     '20261201145227_restaurant_removal.sql',
+    '20261202105452_lifecycle_recreation.sql',
   ])
     await db.exec(await readFile(`supabase/migrations/${migration}`, 'utf8'));
   await db.exec(`insert into auth.users values('${admin}','admin@example.com'),('${client}','client@example.com'),('${outsider}','other@example.com');
@@ -450,5 +451,119 @@ describe('eliminación SQL sobre fixtures aislados', () => {
       ).rows,
     ).toHaveLength(0);
     expect(await remove('list', null)).toMatchObject([{ stage: 'completed' }]);
+    await expect(claim('start')).rejects.toThrow(/Retired provisioning request/);
+    const newRequest = id(101);
+    const newSanity = id(102);
+    await expect(
+      claim(
+        'start',
+        payload({
+          request_id: newRequest,
+          sanity_request_id: newSanity,
+          astro_request_id: id(103),
+        }),
+      ),
+    ).resolves.toMatchObject({ execute: true, job: { slug: 'burger-house', restaurant_id: null } });
+    const fresh = await db.query<{
+      result: { lease_token: string; job: { restaurant_id: string; integration_id: string } };
+    }>('select public.admin_claim_sanity_provisioning($1,$2,$3) as result', [
+      admin,
+      'start',
+      {
+        request_id: newSanity,
+        request_hash: '6'.repeat(64),
+        name: 'Burger House',
+        slug: 'burger-house',
+        project_id: 'r123450000000001',
+        dataset: 'production',
+      },
+    ]);
+    const job = fresh.rows[0].result;
+    expect(job.job.restaurant_id).not.toBe(restaurant);
+    expect(job.job.integration_id).not.toBe(integration);
+    await expect(
+      db.query('select public.admin_pause_sanity_admin($1,$2,$3,$4)', [
+        admin,
+        newSanity,
+        job.lease_token,
+        'r1234567890abcde',
+      ]),
+    ).rejects.toThrow(/Retired provider identity/);
+    await expect(
+      db.query('select public.admin_pause_sanity_admin($1,$2,$3,$4)', [
+        admin,
+        newSanity,
+        job.lease_token,
+        'fresh987',
+      ]),
+    ).resolves.toMatchObject({ rows: [{ admin_pause_sanity_admin: { project_id: 'fresh987' } }] });
+    expect(
+      (
+        await db.query(
+          'select integration_id from public.integration_credentials where integration_id=$1',
+          [job.job.integration_id],
+        )
+      ).rows,
+    ).toEqual([]);
+    await expect(
+      asUser(client, () =>
+        db.query('select public.authorize_content($1)', [job.job.restaurant_id]),
+      ),
+    ).rejects.toThrow(/Forbidden/);
+    const verification = await db.query<{ result: { lease_token: string } }>(
+      'select public.admin_claim_sanity_provisioning($1,$2,$3) as result',
+      [admin, 'verify_admin', { request_id: newSanity }],
+    );
+    const newLease = verification.rows[0].result.lease_token;
+    for (const stage of ['admin_verified', 'dataset_ready', 'credential_pending']) {
+      await db.query('select public.admin_checkpoint_sanity_provisioning($1,$2,$3,$4)', [
+        admin,
+        newSanity,
+        newLease,
+        stage,
+      ]);
+    }
+    await db.query('select public.admin_complete_sanity_provisioning($1,$2,$3,$4,$5)', [
+      admin,
+      newSanity,
+      newLease,
+      'fresh-provider-fixture',
+      { key_version: 'v1', ciphertext: 'freshcipher', iv: 'freshiv' },
+    ]);
+    const credentials = await db.query(
+      'select integration_id,provider_token_id from public.integration_credentials where integration_id=any($1)',
+      [[integration, job.job.integration_id]],
+    );
+    expect(credentials.rows).toEqual([
+      { integration_id: job.job.integration_id, provider_token_id: 'fresh-provider-fixture' },
+    ]);
+    expect(
+      (
+        await db.query(
+          'select restaurant_id from public.restaurant_memberships where restaurant_id=any($1)',
+          [[restaurant, job.job.restaurant_id]],
+        )
+      ).rows,
+    ).toEqual([]);
+    await expect(
+      db.query(
+        "insert into public.website_deployments(restaurant_id,integration_id,project_id,dataset,repository,repository_id,site_url) values($1,$2,'fresh987','production','TestOwner/burger-house-restaurant',$3,'https://testowner.github.io/burger-house-restaurant/')",
+        [job.job.restaurant_id, job.job.integration_id, '987654'],
+      ),
+    ).rejects.toThrow(/Retired provider identity/);
+    await expect(
+      db.query(
+        "insert into public.website_deployments(restaurant_id,integration_id,project_id,dataset,repository,repository_id,site_url) values($1,$2,'fresh987','production','TestOwner/burger-house-restaurant',$3,'https://testowner.github.io/burger-house-restaurant/') returning repository_id",
+        [job.job.restaurant_id, job.job.integration_id, '987655'],
+      ),
+    ).resolves.toMatchObject({ rows: [{ repository_id: '987655' }] });
+    expect(
+      (
+        await db.query(
+          'select count(*)::int as total from public.publication_operations where restaurant_id=$1',
+          [job.job.restaurant_id],
+        )
+      ).rows,
+    ).toEqual([{ total: 0 }]);
   });
 });

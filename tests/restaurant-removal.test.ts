@@ -81,6 +81,29 @@ describe('identidad del recurso y respuestas de proveedor', () => {
     expect(fetcher.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'DELETE']);
   });
 
+  it('bloquea un PAT clásico sin delete_repo antes de suspender el restaurante', async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json(
+          { id: 456, full_name: plan.repository, permissions: { admin: true } },
+          { headers: { 'X-OAuth-Scopes': 'repo, workflow' } },
+        ),
+      );
+    const rpc = vi.fn(async () => ({ plan, digest: '1'.repeat(64) }));
+    await expect(
+      executeRestaurantRemoval(
+        {
+          operation: 'removal_start',
+          payload: { restaurant_id: target, confirmation: plan.slug, digest: '1'.repeat(64) },
+        },
+        { rpc, providers: restaurantRemovalProviders(env, fetcher, wait) },
+      ),
+    ).rejects.toMatchObject({ status: 409, message: expect.stringContaining('permissions') });
+    expect(rpc.mock.calls).toHaveLength(1);
+    expect(fetcher.mock.calls.map(([, init]) => init?.method)).toEqual(['GET']);
+  });
+
   it('respeta Retry-After en un rechazo explícito y solo confirma con 204', async () => {
     const pause = vi.fn<(delay: number) => Promise<void>>(async () => {});
     const fetcher = vi
