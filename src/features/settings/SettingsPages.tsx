@@ -1,4 +1,5 @@
 import { WebsiteVersions } from './WebsiteVersions';
+import { CanaryShowcaseImport } from './CanaryShowcaseImport';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useRestaurant } from '../restaurants/RestaurantProvider';
@@ -43,6 +44,7 @@ export function SettingsPage() {
             contenido.
           </p>
           <WebsiteVersions key={ctx.restaurant.id} />
+          {ctx.data?.admin && ctx.restaurant.slug === 'canaryburger' && <CanaryShowcaseImport />}
           <form className="narrow-form" onSubmit={submit}>
             <label>
               Nombre en plataforma
