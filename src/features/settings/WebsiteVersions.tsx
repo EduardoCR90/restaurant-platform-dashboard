@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useRestaurant } from '../restaurants/RestaurantProvider';
-import { adminOperation, loadWebsiteVersions } from '../../services/platform';
+import { adminOperation, loadWebsiteDomain, loadWebsiteVersions } from '../../services/platform';
 import { Feedback } from '../../components/Feedback';
 import type { TemplateRelease, WebsiteState } from '../../../shared/platform-contract';
 export function WebsiteVersions() {
@@ -8,6 +8,8 @@ export function WebsiteVersions() {
   const restaurantId = ctx.restaurant?.id;
   const [state, setState] = useState<WebsiteState | null>(null);
   const [catalog, setCatalog] = useState<TemplateRelease[]>([]);
+  const [domain, setDomain] = useState<Awaited<ReturnType<typeof loadWebsiteDomain>>>(null);
+  const [domainError, setDomainError] = useState('');
   const [choice, setChoice] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -20,6 +22,17 @@ export function WebsiteVersions() {
     setError('');
     setMessage('');
     setCatalog([]);
+    setDomain(null);
+    setDomainError('');
+    if (restaurantId) {
+      void loadWebsiteDomain(restaurantId)
+        .then((value) => {
+          if (active) setDomain(value);
+        })
+        .catch(() => {
+          if (active) setDomainError('No se pudo consultar el dominio.');
+        });
+    }
     if (restaurantId)
       void loadWebsiteVersions(restaurantId)
         .then((value) => {
@@ -81,6 +94,32 @@ export function WebsiteVersions() {
             ? ' · Pendiente de actualización validada'
             : ''}
         </p>
+      )}
+      <Feedback error={domainError} />
+      {domain && (
+        <div>
+          <h3>Dominio personalizado</h3>
+          {domain.status === 'verified' ? (
+            <p>
+              Verificado · <a href={`https://${domain.hostname}/`}>{domain.hostname}</a>
+            </p>
+          ) : (
+            <>
+              <p>{domain.hostname} · Pendiente de verificación</p>
+              <p className="muted">
+                Verifica la propiedad y registra el dominio en GitHub Pages antes de configurar
+                estos registros en tu proveedor DNS.
+              </p>
+              <ul>
+                {domain.records.map((record) => (
+                  <li key={JSON.stringify(record)}>
+                    {record.type} · {record.name} → {record.value}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
       )}
       <Feedback error={error} message={message} />
       {ctx.data?.admin && (

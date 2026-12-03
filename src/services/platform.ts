@@ -15,6 +15,7 @@ import {
   type SanityProvisioningRequest,
 } from '../../shared/sanity-provisioning';
 import {
+  domainInstructions,
   restaurantProvisioningJob,
   restaurantProvisioningList,
   restaurantProvisioningRequest,
@@ -257,6 +258,17 @@ export async function listPublications(restaurantId: string, documentId?: string
       ...(documentId ? { documentId } : {}),
     }),
   );
+}
+
+export async function loadWebsiteDomain(restaurantId: string) {
+  z.uuid().parse(restaurantId);
+  const { data, error } = await supabase
+    .from('restaurant_domains')
+    .select('hostname,mode,target,status,records')
+    .eq('restaurant_id', restaurantId)
+    .maybeSingle();
+  if (error) throw new Error('No se pudo consultar el dominio.');
+  return domainInstructions.nullable().parse(data);
 }
 
 export async function loadWebsiteVersions(restaurantId: string) {
