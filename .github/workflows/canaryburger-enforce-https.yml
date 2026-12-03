@@ -1,0 +1,85 @@
+name: Enable HTTPS enforcement on verified CanaryBurger Pages
+on:
+  push:
+    branches: [ops/canaryburger-enforce-https]
+    paths: [.github/workflows/canaryburger-enforce-https.yml]
+permissions:
+  contents: read
+concurrency:
+  group: supabase-edge-wanrzgumoamryuybmopa
+  cancel-in-progress: false
+jobs:
+  enforce:
+    if: github.repository == 'EduardoCR90/restaurant-platform-dashboard' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.122.0
+      - env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          project=wanrzgumoamryuybmopa
+          name="canary-https-${GITHUB_RUN_ID}"
+          cd "$(mktemp -d)"
+          mkdir -p "supabase/functions/$name"
+          printf 'project_id = "canary-https"\n' > supabase/config.toml
+          nonce="$(openssl rand -hex 32)"
+          echo "::add-mask::$nonce"
+          hash="$(printf '%s' "$nonce" | sha256sum | cut -d' ' -f1)"
+          expires="$(($(date +%s) + 300))"
+          cat > "supabase/functions/$name/index.ts" <<'TS'
+          Deno.serve(async (req) => {
+            if (req.method !== 'POST' || Date.now() >= __EXPIRES__ * 1000)
+              return new Response(null, {status:404});
+            const nonce = req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
+            if (!/^[a-f0-9]{64}$/.test(nonce)) return new Response(null, {status:404});
+            const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(nonce)));
+            if (Array.from(digest, b => b.toString(16).padStart(2, '0')).join('') !== '__HASH__')
+              return new Response(null, {status:404});
+            const token = Deno.env.get('GITHUB_PROVISIONER_TOKEN')?.trim();
+            if (!token) return Response.json({configured:false});
+            const repo = 'https://api.github.com/repos/EduardoCR90/canaryburger-restaurant';
+            const host = 'canaryburger.codecanario.com';
+            const call = (path: string, method = 'GET') => fetch(repo + path, {
+              method,
+              headers: {Authorization:'Bearer '+token, Accept:'application/vnd.github+json',
+                'Content-Type':'application/json','X-GitHub-Api-Version':'2022-11-28'},
+              ...(method === 'PUT' ? {body:JSON.stringify({https_enforced:true})} : {}),
+              redirect:'error', signal:AbortSignal.timeout(6000),
+            });
+            try {
+              const repository = await call('');
+              const info = repository.ok ? await repository.json() : null;
+              if (info?.id !== 1448344494) return Response.json({repository:repository.status, matched:false});
+              const before = await call('/pages');
+              const pages = before.ok ? await before.json() : null;
+              if (pages?.cname !== host || pages.build_type !== 'workflow' ||
+                  pages.protected_domain_state !== 'verified' || pages.https_certificate?.state !== 'approved' ||
+                  !pages.https_certificate.domains?.includes(host))
+                return Response.json({preflight:before.status, ready:false});
+              const update = pages.https_enforced ? null : await call('/pages', 'PUT');
+              const after = await call('/pages');
+              const result = after.ok ? await after.json() : null;
+              return Response.json({ready:true, update:update?.status ?? null,
+                verified:result?.cname === host && result.https_enforced === true});
+            } catch {
+              return Response.json({transport_or_payload_error:true});
+            }
+          });
+          TS
+          sed -i -e "s/__HASH__/$hash/" -e "s/__EXPIRES__/$expires/" "supabase/functions/$name/index.ts"
+          cleanup() {
+            local rc=$?
+            if supabase functions delete "$name" --project-ref "$project" --yes >/dev/null 2>&1; then
+              echo 'Temporary operation removed'
+            else
+              rc=1
+            fi
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          supabase functions deploy "$name" --project-ref "$project" --use-api --no-verify-jwt
+          curl -fsS --max-time 25 -X POST -H "Authorization: Bearer $nonce" "https://$project.supabase.co/functions/v1/$name" |
+            jq -ce 'if .verified then . else ., error("HTTPS could not be enforced") end'
