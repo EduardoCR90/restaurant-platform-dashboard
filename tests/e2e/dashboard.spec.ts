@@ -505,7 +505,30 @@ test('client Admin has editorial controls but cannot change design, modules or t
       },
     }),
   );
+  let domainStatus = 'dns_pending';
+  const hostname = 'reservas.example.test';
+  await page.route(`https://${project}.supabase.co/rest/v1/restaurant_domains*`, (route) => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get('restaurant_id')).toBe('eq.' + restaurantId);
+    return route.fulfill({
+      json: {
+        hostname,
+        mode: 'subdomain',
+        target: 'restaurant-owner.github.io',
+        status: domainStatus,
+        records: [{ type: 'CNAME', name: hostname, value: 'restaurant-owner.github.io' }],
+      },
+    });
+  });
   await page.goto('/settings');
+  await expect(page.getByText(`${hostname} · Pendiente de verificación`)).toBeVisible();
+  await expect(page.getByRole('link', { name: hostname })).toHaveCount(0);
+  domainStatus = 'verified';
+  await page.reload();
+  await expect(page.getByRole('link', { name: hostname })).toHaveAttribute(
+    'href',
+    `https://${hostname}/`,
+  );
   await expect(page.getByText('Instalada: restaurant-editorial · 0.3.0')).toBeVisible();
   await expect(page.getByLabel('Versión aprobada del template')).toHaveCount(0);
   await page.goto('/administration');
