@@ -15,6 +15,7 @@ export function Layout() {
     ['/', 'Vista general'],
     ['/content/page', 'Contenido'],
     ['/content/category', 'Carta'],
+    ['/content/legal/restaurant-legal', 'Legal y privacidad'],
     ['/modules', 'Módulos'],
     ['/settings', 'Configuración'],
     ['/profile', 'Mi perfil'],

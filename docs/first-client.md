@@ -39,3 +39,14 @@ El alta registra instrucciones y deja pendiente la configuración. Mantén opera
 - [ ] Primera publicación confirmada en el dashboard y verificada en la web.
 - [ ] Dominio comprobado con DNS y HTTPS si se contrató su conexión.
 - [ ] Responsable de soporte identificado y solicitud de alta localizable.
+
+### Datos del titular y privacidad
+
+En **Legal y privacidad**, el propietario o responsable completa su nombre o razón social, NIF/CIF, domicilio fiscal, correo, responsable del tratamiento y registros cuando apliquen. Describe los servicios de terceros que utiliza la web y los tratamientos de datos del negocio. Los datos se guardan en la integración Sanity de ese restaurante y pasan a la web al publicar los textos. El equipo de plataforma debe confirmar que la instancia usa template 0.5.0 o posterior.
+
+1. Genera los tres borradores y sustituye los campos pendientes con la información que corresponda a tu negocio.
+2. Revisa los textos y confirma la revisión en el formulario. Guarda el borrador y publícalo.
+3. Comprueba el estado de publicación y abre los enlaces del pie desde la web pública. Si la web usa servicios opcionales, prueba también el rechazo y la retirada del consentimiento.
+4. Confirma los alérgenos declarados de cada receta desde la carta. Usa la selección normalizada y conserva las notas sobre trazas cuando correspondan.
+
+Los textos son borradores que requieren revisión. Consulta la [LSSI](https://www.boe.es/buscar/act.php?id=BOE-A-2002-13758), el [RGPD](https://eur-lex.europa.eu/eli/reg/2016/679/oj), la [LOPDGDD](https://www.boe.es/buscar/act.php?id=BOE-A-2018-16673), la [guía de cookies de la AEPD](https://www.aepd.es/guias/guia-cookies.pdf) y el [anexo II del Reglamento 1169/2011](https://eur-lex.europa.eu/eli/reg/2011/1169/oj).

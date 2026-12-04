@@ -1,3 +1,4 @@
+import { allergens } from '../../../shared/allergens';
 import { HistoricalSections } from './HistoricalSections';
 import { PublicationStatus } from '../publications/PublicationStatus';
 import { useUnsavedChanges } from '../../app/UnsavedChanges';
@@ -19,17 +20,29 @@ import { Feedback, Loading } from '../../components/Feedback';
 import { contentFields, initialDocument, normalizeDocument, kindLabels } from './fields';
 import { FormFields, type ReferenceOptions } from './Fields';
 import { BlockEditor } from './BlockEditor';
-export function ContentGate({ children }: { children: React.ReactNode }) {
+function canEditLegal(ctx: ReturnType<typeof useRestaurant>) {
+  return (
+    ctx.restaurant?.status === 'active' &&
+    (ctx.data?.admin || ctx.role === 'restaurant_owner' || ctx.role === 'restaurant_manager')
+  );
+}
+export function ContentGate({
+  children,
+  legal = false,
+}: {
+  children: React.ReactNode;
+  legal?: boolean;
+}) {
   const ctx = useRestaurant();
-  return ctx.contentAllowed ? (
+  return (legal ? canEditLegal(ctx) : ctx.contentAllowed) ? (
     <>{children}</>
   ) : (
     <section>
       <p className="eyebrow">Acceso editorial</p>
       <h1>Este espacio no está disponible.</h1>
       <p>
-        Necesitas un restaurante activo, un rol de propietario o responsable, y el módulo de
-        contenido contratado y activo.
+        Necesitas un restaurante activo y permisos de propietario o responsable.
+        {!legal && ' El módulo de contenido también debe estar activo.'}
       </p>
       <Link to="/modules">Consultar módulos</Link>
     </section>
@@ -158,6 +171,7 @@ export function ContentEditor() {
   const kind = parsed.success ? parsed.data : null;
   const ctx = useRestaurant();
   const navigate = useNavigate();
+  const allowed = kind === 'legal' ? !!canEditLegal(ctx) : ctx.contentAllowed;
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [document, setDocument] = useState<JsonRecord>({});
   const [options, setOptions] = useState<ReferenceOptions>({ category: [], dish: [] });
@@ -186,7 +200,7 @@ export function ContentEditor() {
     setOptions({ category: [], dish: [] });
     baseline.current = {};
     setMessage('');
-    if (!kind || !ctx.restaurant || !id || !ctx.contentAllowed) {
+    if (!kind || !ctx.restaurant || !id || !allowed) {
       setLoading(false);
       return;
     }
@@ -225,9 +239,16 @@ export function ContentEditor() {
     return () => {
       active = false;
     };
-  }, [kind, id, ctx.restaurant, ctx.contentAllowed, version, setDirty]);
+  }, [kind, id, ctx.restaurant, allowed, version, setDirty]);
   if (!kind || !id) return <p>Documento no válido.</p>;
   function change(next: JsonRecord) {
+    if (
+      kind === 'legal' &&
+      Object.keys({ ...document, ...next }).some(
+        (key) => key !== 'reviewed' && JSON.stringify(next[key]) !== JSON.stringify(document[key]),
+      )
+    )
+      next = { ...next, reviewed: false };
     setDocument(next);
     setDirty(JSON.stringify(next) !== JSON.stringify(baseline.current));
     setMessage('');
@@ -403,8 +424,8 @@ export function ContentEditor() {
     }
   }
   return (
-    <ContentGate>
-      <ContentNav />
+    <ContentGate legal={kind === 'legal'}>
+      {kind !== 'legal' && <ContentNav />}
       <p className="eyebrow">{kindLabels[kind]}</p>
       <div className="page-heading">
         <h1>
@@ -493,7 +514,63 @@ export function ContentEditor() {
                   requiere Super Admin.
                 </p>
               )}
+              {kind === 'legal' && (
+                <div>
+                  <p>
+                    Los textos generados son borradores. Confirma los datos, los tratamientos y la
+                    revisión jurídica antes de publicar.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      change({
+                        ...document,
+                        notice:
+                          document.notice ||
+                          `Este sitio presenta la actividad de ${document.ownerName || '[titular]'}. Contacto: ${document.email || '[correo del titular]'}.\n\n[Describe la actividad, las condiciones de uso y la información específica que resulte aplicable.]`,
+                        privacy:
+                          document.privacy ||
+                          `Responsable: ${document.controller || '[responsable del tratamiento]'}.\n\n[Describe cada tratamiento, su finalidad y base jurídica, destinatarios, transferencias, conservación, derechos y vías de reclamación.]`,
+                        cookies:
+                          document.cookies ||
+                          '[Describe las tecnologías que realmente usa este sitio, sus finalidades, duración y responsables. Indica cómo modificar o retirar el consentimiento cuando corresponda.]',
+                        reviewed: false,
+                      })
+                    }
+                  >
+                    Completar textos vacíos con un borrador
+                  </button>
+                </div>
+              )}
               <fieldset disabled={busy}>
+                {kind === 'dish' && (
+                  <fieldset>
+                    <legend>Alérgenos confirmados del producto</legend>
+                    {Object.entries(allergens).map(([code, label]) => {
+                      const choices = Array.isArray(document.allergenCodes)
+                        ? document.allergenCodes
+                        : [];
+                      return (
+                        <label key={code}>
+                          <input
+                            type="checkbox"
+                            checked={choices.includes(code)}
+                            onChange={(event) =>
+                              change({
+                                ...document,
+                                allergenCodes: event.target.checked
+                                  ? [...choices, code]
+                                  : choices.filter((value) => value !== code),
+                              })
+                            }
+                          />
+                          {label}
+                        </label>
+                      );
+                    })}
+                  </fieldset>
+                )}
                 <FormFields
                   definitions={contentFields(
                     kind,

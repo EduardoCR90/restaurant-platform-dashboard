@@ -54,6 +54,7 @@ export const kindLabels: Record<Kind, string> = {
   settings: 'Configuración editorial',
   story: 'Historia y chef',
   gallery: 'Galería',
+  legal: 'Legal y privacidad',
 };
 export const fields: Record<Kind, Field[]> = {
   page: [
@@ -130,6 +131,35 @@ export const fields: Record<Kind, Field[]> = {
     { name: 'theme', label: 'Identidad visual', type: 'visual' },
     { name: 'socialImage', label: 'Imagen social predeterminada', type: 'image' },
     editorialField,
+  ],
+  legal: [
+    { name: 'ownerName', label: 'Nombre o razón social del titular', type: 'text' },
+    { name: 'taxId', label: 'NIF/CIF', type: 'text' },
+    { name: 'fiscalAddress', label: 'Domicilio fiscal', type: 'textarea' },
+    { name: 'email', label: 'Correo de contacto legal', type: 'text' },
+    { name: 'registration', label: 'Datos registrales, si proceden', type: 'textarea' },
+    { name: 'controller', label: 'Responsable del tratamiento', type: 'text' },
+    { name: 'notice', label: 'Aviso legal', type: 'textarea' },
+    { name: 'privacy', label: 'Política de privacidad', type: 'textarea' },
+    { name: 'cookies', label: 'Política de cookies', type: 'textarea' },
+    {
+      name: 'services',
+      label: 'Inventario de servicios de terceros',
+      type: 'array',
+      initial: { provider: '', purpose: '' },
+      fields: [
+        { name: 'provider', label: 'Proveedor', type: 'text', required: true },
+        { name: 'purpose', label: 'Finalidad', type: 'text', required: true },
+        { name: 'storage', label: 'Tecnología y almacenamiento', type: 'text' },
+        { name: 'duration', label: 'Duración', type: 'text' },
+        { name: 'privacyUrl', label: 'Información del proveedor (HTTPS)', type: 'text' },
+      ],
+    },
+    {
+      name: 'reviewed',
+      label: 'Confirmo la revisión de los datos y textos antes de publicarlos',
+      type: 'boolean',
+    },
   ],
   story: [
     title,
