@@ -78,6 +78,10 @@ const copy = {
   cta: {
     label: 'Llamada a la acción',
     category: 'Acciones',
+    variants: [
+      ['cta', 'Editorial'],
+      ['cta-split', 'Dividida'],
+    ],
     description: 'Destaca una acción concreta con un enlace visible.',
     advice:
       'Usa un verbo claro y comprueba el destino. Si incorporas imagen, elige un encuadre que admita recorte.',
@@ -105,6 +109,16 @@ const copy = {
   },
 } satisfies Record<BlockType, Entry>;
 
+const variantRenderers: readonly BlockType[] = [
+  'hero',
+  'imageText',
+  'galleryBlock',
+  'menuSection',
+  'cards',
+  'cta',
+];
+const alignedRenderers: readonly BlockType[] = ['hero', 'richText', 'cta', 'notice'];
+
 export const componentCatalog = Object.fromEntries(
   blockNames.map((type) => [
     type,
@@ -112,12 +126,20 @@ export const componentCatalog = Object.fromEntries(
       ...(copy[type] as Entry),
       type,
       fields: blockFields[type],
-      allowedVariants: variantsForBlock(type).map((variant) => optionLabels[variant] ?? variant),
+      variantOptions: variantRenderers.includes(type) ? variantsForBlock(type) : [],
+      alignment: alignedRenderers.includes(type),
+      labels: optionLabels,
     },
   ]),
 ) as Record<
   BlockType,
-  Entry & { type: BlockType; fields: (typeof blockFields)[BlockType]; allowedVariants: string[] }
+  Entry & {
+    type: BlockType;
+    fields: (typeof blockFields)[BlockType];
+    variantOptions: readonly string[];
+    alignment: boolean;
+    labels: Record<string, string>;
+  }
 >;
 
 export const libraryImage = (key: string) => `/component-library/${key}.webp`;

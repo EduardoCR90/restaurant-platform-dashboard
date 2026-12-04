@@ -59,6 +59,10 @@ const samples = [
   ['cards', { title: 'De la cocina a tu mesa', variant: 'grid' }],
   ['cta', { title: 'Ven a conocernos', description: 'En el centro de la ciudad.' }],
   [
+    'cta-split',
+    { title: 'Ven a conocernos', description: 'En el centro de la ciudad.', variant: 'split' },
+  ],
+  [
     'faq',
     {
       title: 'Preguntas frecuentes',
@@ -86,6 +90,7 @@ import {demoContent} from '../../demo';
 import {themeVariables} from '../../../src/types/restaurant';
 const sample = {url:'https://fixture.example/photo.webp',alt:'Plato de ejemplo'};
 const examples = ${JSON.stringify(samples)};
+const menuExample = {...demoContent,dishes:demoContent.dishes.map(dish=>({...dish,image:sample}))};
 const image = (name:string, config: Record<string,unknown>)=> {
  const _type=name.split('-')[0];
  return {...config,_type, ...(['hero','imageText','cta'].includes(_type) ? {image:sample} : {}),
@@ -95,7 +100,7 @@ const image = (name:string, config: Record<string,unknown>)=> {
 };
 ---
 <html lang="es" style={themeVariables(demoContent.settings.theme)}><head><meta name="viewport" content="width=device-width, initial-scale=1" /></head><body>
-{examples.map(([name,config])=><div data-preview={String(name)}><BlockRenderer blocks={[image(String(name),config as Record<string,unknown>)]} content={demoContent}/></div>)}
+{examples.map(([name,config])=><div data-preview={String(name)}><BlockRenderer blocks={[image(String(name),config as Record<string,unknown>)]} content={menuExample}/></div>)}
 </body></html>`,
   );
   await run(process.execPath, [join(work, 'node_modules/astro/bin/astro.mjs'), 'build'], {

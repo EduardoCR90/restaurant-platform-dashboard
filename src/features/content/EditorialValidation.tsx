@@ -1,4 +1,4 @@
-import { createContext, useContext, useId, type ReactNode } from 'react';
+import { createContext, useContext, useId, useRef, useEffect, type ReactNode } from 'react';
 import { ZodError } from 'zod';
 
 type Path = readonly (string | number)[];
@@ -35,8 +35,26 @@ export function EditorialField({
       (nested || issue.path.length === path.length) &&
       path.every((part, index) => part === issue.path[index]),
   );
+  const wrapper = useRef<HTMLDivElement>(null);
+  const failed = issues.length > 0;
+  useEffect(() => {
+    if (!failed) return;
+    const input = wrapper.current?.querySelector<HTMLElement>(
+      'input:not([type=hidden]),textarea,select,button',
+    );
+    if (!input) return;
+    const before = input.getAttribute('aria-describedby');
+    input.setAttribute('aria-describedby', [before, id].filter(Boolean).join(' '));
+    input.setAttribute('aria-invalid', 'true');
+    return () => {
+      if (before) input.setAttribute('aria-describedby', before);
+      else input.removeAttribute('aria-describedby');
+      input.removeAttribute('aria-invalid');
+    };
+  }, [failed, id]);
   return (
     <div
+      ref={wrapper}
       data-editorial-error={issues.length ? '' : undefined}
       aria-describedby={issues.length ? id : undefined}
     >

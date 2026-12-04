@@ -1,4 +1,3 @@
-import { variantsForBlock, optionLabels } from '../../../shared/visual';
 import { designBlockFields } from '../../../shared/editorial-permissions';
 import { blockNames, type JsonRecord } from '../../../shared/content';
 import { FormFields, move, type ReferenceOptions, asRecord } from './Fields';
@@ -92,18 +91,22 @@ export function BlockEditor({
                       manageDesign ||
                       !designBlockFields.includes(field.name as (typeof designBlockFields)[number]),
                   ),
-                  ...(manageDesign
+                  ...(manageDesign && componentCatalog[name].variantOptions.length
                     ? [
                         {
                           name: 'variant',
                           label: 'Presentación',
                           type: 'select',
                           options: visualEnabled
-                            ? variantsForBlock(name)
+                            ? componentCatalog[name].variantOptions
                             : ['editorial', 'compact'],
-                          optionLabels,
+                          optionLabels: componentCatalog[name].labels,
                           allowInherit: true,
                         } as const,
+                      ]
+                    : []),
+                  ...(manageDesign && componentCatalog[name].alignment
+                    ? [
                         {
                           name: 'alignment',
                           label: 'Alineación',
