@@ -1,3 +1,4 @@
+import { ComponentDocumentation } from '../features/content/ComponentLibrary';
 import {
   createBrowserRouter,
   createRoutesFromElements,
@@ -84,6 +85,7 @@ function appRoutes() {
       <Route element={<Protected />}>
         <Route element={<Workspace />}>
           <Route index element={<HomePage />} />
+          <Route path="documentacion-componentes" element={<ComponentDocumentation />} />
           <Route
             path="content/:kind"
             element={

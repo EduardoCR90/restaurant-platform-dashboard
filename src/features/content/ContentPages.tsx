@@ -1,11 +1,12 @@
+import { ActionFeedback } from '../../components/ActionFeedback';
+import { EditorialIssues, fieldIssues, revealFirstEditorialError } from './EditorialValidation';
 import { allergens } from '../../../shared/allergens';
 import { HistoricalSections } from './HistoricalSections';
 import { PublicationStatus } from '../publications/PublicationStatus';
 import { useUnsavedChanges } from '../../app/UnsavedChanges';
 import { canWithdraw, editorialState, editorialLabels } from '../../../shared/editorial-state';
 import { useEffect, useState, useRef, useCallback, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { z } from 'zod';
+import { Link, useNavigate, useParams, useLocation } from 'react-router-dom';
 import {
   kindSchema,
   singletonIds,
@@ -171,6 +172,8 @@ export function ContentEditor() {
   const kind = parsed.success ? parsed.data : null;
   const ctx = useRestaurant();
   const navigate = useNavigate();
+  const location = useLocation();
+  const createdDraftMessage = useRef(location.state?.savedDraft === true);
   const allowed = kind === 'legal' ? !!canEditLegal(ctx) : ctx.contentAllowed;
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [document, setDocument] = useState<JsonRecord>({});
@@ -181,6 +184,8 @@ export function ContentEditor() {
   const [publicationRefresh, setPublicationRefresh] = useState(0);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [activity, setActivity] = useState('');
+  const [issues, setIssues] = useState<ReturnType<typeof fieldIssues>>([]);
   const [dirty, setLocalDirty] = useState(false);
   const setDirty = useCallback(
     (value: boolean) => {
@@ -194,12 +199,14 @@ export function ContentEditor() {
     let active = true;
     setLoading(true);
     setError('');
+    setIssues([]);
     setDirty(false);
     setSnapshot(null);
     setDocument({});
     setOptions({ category: [], dish: [] });
     baseline.current = {};
-    setMessage('');
+    setMessage(createdDraftMessage.current ? 'Borrador guardado. Todavía no se ha publicado.' : '');
+    createdDraftMessage.current = false;
     if (!kind || !ctx.restaurant || !id || !allowed) {
       setLoading(false);
       return;
@@ -253,16 +260,30 @@ export function ContentEditor() {
     setDirty(JSON.stringify(next) !== JSON.stringify(baseline.current));
     setMessage('');
   }
+  function showError(reason: unknown, fallback: string) {
+    const issues = fieldIssues(reason);
+    setIssues(issues);
+    setError(
+      issues.length
+        ? 'Revisa los campos indicados en el formulario.'
+        : reason instanceof Error
+          ? reason.message
+          : fallback,
+    );
+    if (issues.length) revealFirstEditorialError();
+  }
   async function save(event: FormEvent) {
     event.preventDefault();
     if (busy || loading || !dirty || !kind || !ctx.restaurant || (id !== 'new' && !snapshot))
       return;
     const finish = guard.beginOperation();
     setBusy(true);
+    setActivity('Guardando borrador…');
+    setIssues([]);
     setError('');
     setMessage('');
     try {
-      const valid = validateContent(kind, document);
+      const valid = validateContent(kind, document, 'draft');
       const next = await contentApi.document(
         snapshot
           ? {
@@ -290,16 +311,11 @@ export function ContentEditor() {
       setDirty(false);
       setMessage('Borrador guardado. Todavía no se ha publicado.');
       finish();
-      if (id === 'new') navigate(`/content/${kind}/${next.id}`, { replace: true });
+      if (id === 'new')
+        navigate(`/content/${kind}/${next.id}`, { replace: true, state: { savedDraft: true } });
     } catch (e) {
       if (!mounted.current) return;
-      setError(
-        e instanceof z.ZodError
-          ? e.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join(' · ')
-          : e instanceof Error
-            ? e.message
-            : 'No se pudo guardar',
-      );
+      showError(e, 'No se pudo guardar el borrador.');
     } finally {
       finish();
       if (mounted.current) {
@@ -311,6 +327,13 @@ export function ContentEditor() {
   }
   async function publish() {
     if (busy || !kind || !ctx.restaurant || !snapshot?.draftRev || dirty) return;
+    try {
+      validateContent(kind, document);
+    } catch (reason) {
+      setMessage('');
+      showError(reason, 'No se puede publicar este borrador.');
+      return;
+    }
     if (
       !window.confirm(
         '¿Publicar este borrador? Los cambios aparecerán cuando la web termine de actualizarse.',
@@ -320,6 +343,8 @@ export function ContentEditor() {
     const finish = guard.beginOperation();
     setPublicationPending(true);
     setBusy(true);
+    setActivity('Publicando contenido…');
+    setIssues([]);
     setError('');
     setMessage('');
     try {
@@ -339,7 +364,7 @@ export function ContentEditor() {
       setDirty(false);
       setMessage('Publicación guardada. Puedes seguir la actualización de la web en esta página.');
     } catch (e) {
-      if (mounted.current) setError(e instanceof Error ? e.message : 'No se pudo publicar');
+      if (mounted.current) showError(e, 'No se pudo publicar.');
     } finally {
       finish();
       if (mounted.current) {
@@ -374,6 +399,7 @@ export function ContentEditor() {
     if (!snapshot) return;
     const finish = guard.beginOperation();
     setPublicationPending(action !== 'discard');
+    setActivity(action === 'discard' ? 'Descartando cambios…' : 'Guardando publicación…');
     setBusy(true);
     setError('');
     setMessage('');
@@ -445,20 +471,11 @@ export function ContentEditor() {
             : 'Nuevo · sin guardar'}
         </span>
       </div>
-      {ctx.restaurant && id !== 'new' && (
-        <PublicationStatus
-          key={`${ctx.restaurant.id}:${id}`}
-          restaurantId={ctx.restaurant.id}
-          documentId={id}
-          publishing={publicationPending}
-          refresh={publicationRefresh}
-        />
-      )}
       {loading ? (
         <Loading />
       ) : (
         <>
-          <Feedback error={error} message={message} />
+          {!snapshot && !Object.keys(document).length && error && <Feedback error={error} />}
           <div className="editor-actions">
             <button
               onClick={() => {
@@ -488,175 +505,188 @@ export function ContentEditor() {
             web».
           </p>
           {(!error || Object.keys(document).length > 0) && (
-            <form className="editor-form" onSubmit={save}>
-              {kind === 'page' && (
-                <p>
-                  Sin bloques se conserva la composición original de las páginas habituales. Añadir
-                  bloques sustituye esa composición completa; no los añadas para cambiar solo un
-                  texto.
-                </p>
-              )}
-              {kind === 'settings' && snapshot?.visualContractVersion !== 2 && (
-                <p role="status">
-                  La configuración visual estará disponible al completar la actualización del
-                  servidor. Recarga el documento después.
-                </p>
-              )}
-              {!ctx.data?.admin && (
-                <p className="muted">
-                  Puedes editar contenidos, orden y visibilidad. El diseño global, el branding y la
-                  estructura los configura Super Admin.
-                </p>
-              )}
-              {snapshot?.permissions?.designDraft && !snapshot.permissions.manageDesign && (
-                <p role="status">
-                  Este borrador incluye cambios de diseño de Super Admin. Su publicación o descarte
-                  requiere Super Admin.
-                </p>
-              )}
-              {kind === 'legal' && (
-                <div>
-                  <p>
-                    Los textos generados son borradores. Confirma los datos, los tratamientos y la
-                    revisión jurídica antes de publicar.
-                  </p>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      change({
-                        ...document,
-                        notice:
-                          document.notice ||
-                          `Este sitio presenta la actividad de ${document.ownerName || '[titular]'}. Contacto: ${document.email || '[correo del titular]'}.\n\n[Describe la actividad, las condiciones de uso y la información específica que resulte aplicable.]`,
-                        privacy:
-                          document.privacy ||
-                          `Responsable: ${document.controller || '[responsable del tratamiento]'}.\n\n[Describe cada tratamiento, su finalidad y base jurídica, destinatarios, transferencias, conservación, derechos y vías de reclamación.]`,
-                        cookies:
-                          document.cookies ||
-                          '[Describe las tecnologías que realmente usa este sitio, sus finalidades, duración y responsables. Indica cómo modificar o retirar el consentimiento cuando corresponda.]',
-                        reviewed: false,
-                      })
-                    }
-                  >
-                    Completar textos vacíos con un borrador
-                  </button>
-                </div>
-              )}
-              <fieldset disabled={busy}>
-                {kind === 'dish' && (
-                  <fieldset>
-                    <legend>Alérgenos confirmados del producto</legend>
-                    {Object.entries(allergens).map(([code, label]) => {
-                      const choices = Array.isArray(document.allergenCodes)
-                        ? document.allergenCodes
-                        : [];
-                      return (
-                        <label key={code}>
-                          <input
-                            type="checkbox"
-                            checked={choices.includes(code)}
-                            onChange={(event) =>
-                              change({
-                                ...document,
-                                allergenCodes: event.target.checked
-                                  ? [...choices, code]
-                                  : choices.filter((value) => value !== code),
-                              })
-                            }
-                          />
-                          {label}
-                        </label>
-                      );
-                    })}
-                  </fieldset>
-                )}
-                <FormFields
-                  definitions={contentFields(
-                    kind,
-                    document,
-                    snapshot?.visualContractVersion === 2,
-                    ctx.data?.admin === true && snapshot?.permissions?.manageDesign === true,
-                  )}
-                  value={document}
-                  onChange={change}
-                  options={options}
-                />
-                {kind === 'page' && snapshot?.visualContractVersion === 2 && (
-                  <HistoricalSections document={document} onChange={change} />
-                )}
+            <EditorialIssues.Provider value={issues}>
+              <form className="editor-form" onSubmit={save} noValidate>
                 {kind === 'page' && (
-                  <BlockEditor
-                    manageDesign={
-                      ctx.data?.admin === true &&
-                      (id === 'new' || snapshot?.permissions?.manageDesign === true)
-                    }
-                    visualEnabled={snapshot?.visualContractVersion === 2}
-                    historical={['inicio', 'carta', 'restaurante', 'reservas'].includes(
-                      String((document.slug as { current?: string })?.current),
+                  <p>
+                    Sin bloques se conserva la composición original de las páginas habituales.
+                    Añadir bloques sustituye esa composición completa; no los añadas para cambiar
+                    solo un texto.
+                  </p>
+                )}
+                {kind === 'settings' && snapshot?.visualContractVersion !== 2 && (
+                  <p role="status">
+                    La configuración visual estará disponible al completar la actualización del
+                    servidor. Recarga el documento después.
+                  </p>
+                )}
+                {!ctx.data?.admin && (
+                  <p className="muted">
+                    Puedes editar contenidos, orden y visibilidad. El diseño global, el branding y
+                    la estructura los configura Super Admin.
+                  </p>
+                )}
+                {snapshot?.permissions?.designDraft && !snapshot.permissions.manageDesign && (
+                  <p role="status">
+                    Este borrador incluye cambios de diseño de Super Admin. Su publicación o
+                    descarte requiere Super Admin.
+                  </p>
+                )}
+                {kind === 'legal' && (
+                  <div>
+                    <p>
+                      Los textos generados son borradores. Confirma los datos, los tratamientos y la
+                      revisión jurídica antes de publicar.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        change({
+                          ...document,
+                          notice:
+                            document.notice ||
+                            `Este sitio presenta la actividad de ${document.ownerName || '[titular]'}. Contacto: ${document.email || '[correo del titular]'}.\n\n[Describe la actividad, las condiciones de uso y la información específica que resulte aplicable.]`,
+                          privacy:
+                            document.privacy ||
+                            `Responsable: ${document.controller || '[responsable del tratamiento]'}.\n\n[Describe cada tratamiento, su finalidad y base jurídica, destinatarios, transferencias, conservación, derechos y vías de reclamación.]`,
+                          cookies:
+                            document.cookies ||
+                            '[Describe las tecnologías que realmente usa este sitio, sus finalidades, duración y responsables. Indica cómo modificar o retirar el consentimiento cuando corresponda.]',
+                          reviewed: false,
+                        })
+                      }
+                    >
+                      Completar textos vacíos con un borrador
+                    </button>
+                  </div>
+                )}
+                <fieldset disabled={busy}>
+                  {kind === 'dish' && (
+                    <fieldset>
+                      <legend>Alérgenos confirmados del producto</legend>
+                      {Object.entries(allergens).map(([code, label]) => {
+                        const choices = Array.isArray(document.allergenCodes)
+                          ? document.allergenCodes
+                          : [];
+                        return (
+                          <label key={code}>
+                            <input
+                              type="checkbox"
+                              checked={choices.includes(code)}
+                              onChange={(event) =>
+                                change({
+                                  ...document,
+                                  allergenCodes: event.target.checked
+                                    ? [...choices, code]
+                                    : choices.filter((value) => value !== code),
+                                })
+                              }
+                            />
+                            {label}
+                          </label>
+                        );
+                      })}
+                    </fieldset>
+                  )}
+                  <FormFields
+                    definitions={contentFields(
+                      kind,
+                      document,
+                      snapshot?.visualContractVersion === 2,
+                      ctx.data?.admin === true && snapshot?.permissions?.manageDesign === true,
                     )}
-                    value={document.blocks}
-                    onChange={(blocks) => change({ ...document, blocks })}
+                    value={document}
+                    onChange={change}
                     options={options}
                   />
-                )}
-              </fieldset>
-              <div className="save-bar">
-                <button className="primary" disabled={busy || !dirty}>
-                  Guardar borrador
-                </button>
-                {!snapshot?.withdrawn && (
-                  <button
-                    type="button"
-                    disabled={
-                      busy ||
-                      dirty ||
-                      !snapshot?.draftRev ||
-                      (!!snapshot.permissions?.designDraft && !snapshot.permissions.manageDesign)
-                    }
-                    onClick={() => void publish()}
-                  >
-                    Publicar cambios ↗
+                  {kind === 'page' && snapshot?.visualContractVersion === 2 && (
+                    <HistoricalSections document={document} onChange={change} />
+                  )}
+                  {kind === 'page' && (
+                    <BlockEditor
+                      manageDesign={
+                        ctx.data?.admin === true &&
+                        (id === 'new' || snapshot?.permissions?.manageDesign === true)
+                      }
+                      visualEnabled={snapshot?.visualContractVersion === 2}
+                      historical={['inicio', 'carta', 'restaurante', 'reservas'].includes(
+                        String((document.slug as { current?: string })?.current),
+                      )}
+                      value={document.blocks}
+                      onChange={(blocks) => change({ ...document, blocks })}
+                      options={options}
+                    />
+                  )}
+                </fieldset>
+                <div className="save-bar">
+                  <button className="primary" disabled={busy || !dirty}>
+                    Guardar borrador
                   </button>
-                )}
-                {(dirty || snapshot?.draftRev) && (
-                  <button
-                    type="button"
-                    disabled={
-                      busy ||
-                      (!!snapshot?.permissions?.designDraft && !snapshot.permissions.manageDesign)
-                    }
-                    onClick={() => void editorialAction('discard')}
-                  >
-                    Descartar cambios
-                  </button>
-                )}
-                {snapshot?.publishedRev &&
-                  canWithdraw(kind, document) &&
-                  (snapshot.withdrawn ? (
+                  {!snapshot?.withdrawn && (
                     <button
                       type="button"
                       disabled={
                         busy ||
                         dirty ||
+                        !snapshot?.draftRev ||
                         (!!snapshot.permissions?.designDraft && !snapshot.permissions.manageDesign)
                       }
-                      onClick={() => void editorialAction('restore')}
+                      onClick={() => void publish()}
                     >
-                      Volver a publicar
+                      Publicar cambios ↗
                     </button>
-                  ) : (
+                  )}
+                  {(dirty || snapshot?.draftRev) && (
                     <button
                       type="button"
-                      disabled={busy || dirty || !!snapshot.draftRev}
-                      onClick={() => void editorialAction('withdraw')}
+                      disabled={
+                        busy ||
+                        (!!snapshot?.permissions?.designDraft && !snapshot.permissions.manageDesign)
+                      }
+                      onClick={() => void editorialAction('discard')}
                     >
-                      Retirar de publicación
+                      Descartar cambios
                     </button>
-                  ))}
-                <small>No se borra contenido publicado.</small>
-              </div>
-            </form>
+                  )}
+                  {snapshot?.publishedRev &&
+                    canWithdraw(kind, document) &&
+                    (snapshot.withdrawn ? (
+                      <button
+                        type="button"
+                        disabled={
+                          busy ||
+                          dirty ||
+                          (!!snapshot.permissions?.designDraft &&
+                            !snapshot.permissions.manageDesign)
+                        }
+                        onClick={() => void editorialAction('restore')}
+                      >
+                        Volver a publicar
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busy || dirty || !!snapshot.draftRev}
+                        onClick={() => void editorialAction('withdraw')}
+                      >
+                        Retirar de publicación
+                      </button>
+                    ))}
+                  <small>No se borra contenido publicado.</small>
+                </div>
+                <ActionFeedback activity={busy ? activity : ''} error={error} message={message} />
+                {ctx.restaurant && id !== 'new' && (
+                  <PublicationStatus
+                    key={`${ctx.restaurant.id}:${id}`}
+                    restaurantId={ctx.restaurant.id}
+                    documentId={id}
+                    publishing={publicationPending}
+                    refresh={publicationRefresh}
+                  />
+                )}
+              </form>
+            </EditorialIssues.Provider>
           )}
         </>
       )}

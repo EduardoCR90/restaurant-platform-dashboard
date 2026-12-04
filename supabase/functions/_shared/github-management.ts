@@ -39,6 +39,7 @@ const pagesSchema = z
     html_url: z.url(),
     build_type: z.literal('workflow'),
     cname: z.string().nullable().optional(),
+    https_enforced: z.boolean().optional(),
     https_certificate: z.object({ state: z.string() }).nullable().optional(),
   })
   .passthrough();

@@ -53,6 +53,23 @@ export const restaurantProvisioningRequest = z.discriminatedUnion('operation', [
     .strict(),
   z
     .object({
+      operation: z.literal('preflight'),
+      payload: z
+        .object({
+          slug: provisioningSpec.shape.restaurant.shape.slug,
+          hostname: hostnameSchema.optional(),
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('domain_check'),
+      payload: z.object({ request_id: z.uuid() }).strict(),
+    })
+    .strict(),
+  z
+    .object({
       operation: z.literal('list'),
       payload: z.object({ limit: z.number().int().min(1).max(50).default(20) }).strict(),
     })
@@ -130,6 +147,7 @@ export const restaurantProvisioningJob = z
   .strict();
 
 export const provisioningProgress = z.object({
+  invitationStatus: z.enum(['pending', 'sent', 'failed']).nullable().optional(),
   job: restaurantProvisioningJob,
   events: z
     .array(
@@ -145,6 +163,20 @@ export const provisioningProgress = z.object({
     .max(60),
 });
 export type ProvisioningProgress = z.infer<typeof provisioningProgress>;
+
+export const domainCheckSchema = z.object({
+  phase: z.enum([
+    'configuration',
+    'dns',
+    'certificate',
+    'activation',
+    'redirect',
+    'verified',
+    'unavailable',
+  ]),
+  https: z.boolean().nullable(),
+});
+export const provisioningPreflight = z.object({ slugTaken: z.boolean(), domainTaken: z.boolean() });
 
 export const restaurantProvisioningList = z.array(restaurantProvisioningJob);
 export type RestaurantProvisioningRequest = z.infer<typeof restaurantProvisioningRequest>;

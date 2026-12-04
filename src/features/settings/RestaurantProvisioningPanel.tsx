@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { ActionFeedback } from '../../components/ActionFeedback';
 import { Feedback, Loading } from '../../components/Feedback';
 import {
   loadTemplateCatalog,
   loadProvisioningProgress,
   provisionRestaurant,
+  verifyProvisioningDomain,
+  checkProvisioningConflicts,
   type ApiError,
 } from '../../services/platform';
 import {
@@ -68,13 +71,30 @@ const checkpoints: Record<string, string> = {
   domain_verified: 'Dominio personalizado confirmado',
 };
 
+const domainLabels = {
+  configuration: 'Dominio pendiente de configuración en GitHub Pages',
+  dns: 'DNS pendiente de propagación',
+  activation: 'Dominio en proceso de activación',
+  certificate: 'Certificado HTTPS pendiente',
+  redirect: 'Redirección HTTPS pendiente',
+  verified: 'Web publicada y verificada',
+  unavailable: 'No se pudo consultar GitHub Pages. Vuelve a verificar.',
+};
+
 export function RestaurantProvisioningPanel() {
   const workspace = useRestaurant();
   const [releases, setReleases] = useState<TemplateRelease[]>([]);
   const [jobs, setJobs] = useState<RestaurantProvisioningJob[]>([]);
+  const [domainReading, setDomainReading] = useState<{
+    id: string;
+    result: Awaited<ReturnType<typeof verifyProvisioningDomain>>;
+  } | null>(null);
+  const [checkingDomain, setCheckingDomain] = useState(false);
+  const [copyMessage, setCopyMessage] = useState('');
+  const [preflightError, setPreflightError] = useState('');
   const [selected, setSelected] = useState<string | null>(() => {
     try {
-      return sessionStorage.getItem('platform-selected-provisioning');
+      return localStorage.getItem('platform-selected-provisioning');
     } catch {
       return null;
     }
@@ -163,7 +183,7 @@ export function RestaurantProvisioningPanel() {
   useEffect(() => {
     if (!currentId) return;
     try {
-      sessionStorage.setItem('platform-selected-provisioning', currentId);
+      localStorage.setItem('platform-selected-provisioning', currentId);
     } catch {
       /* Optional preference */
     }
@@ -205,10 +225,35 @@ export function RestaurantProvisioningPanel() {
     };
   }, [currentId, progressRevision]);
 
+  const currentDomainId = current?.dns ? current.request_id : null;
+  const persistedDomainStatus = current?.dns?.status;
+  const readiness = domainReading?.id === currentId ? domainReading?.result : null;
+  const checkDomain = useCallback(async (id: string) => {
+    setCheckingDomain(true);
+    try {
+      setDomainReading({ id, result: await verifyProvisioningDomain(id) });
+    } catch {
+      setDomainReading({ id, result: { phase: 'unavailable', https: null } });
+    } finally {
+      setCheckingDomain(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (currentDomainId) void checkDomain(currentDomainId);
+  }, [currentDomainId, persistedDomainStatus, checkDomain]);
+  async function copy(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopyMessage('Valor copiado.');
+    } catch {
+      setCopyMessage('Selecciona el valor y cópialo desde la tabla.');
+    }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
-    setError('');
+    setPreflightError('');
     try {
       const [template_key, version] = release.split('@');
       const request = restaurantProvisioningRequest.parse({
@@ -229,12 +274,28 @@ export function RestaurantProvisioningPanel() {
           ...(domain ? { domain: { hostname: domain.toLowerCase(), mode: domainMode } } : {}),
         },
       });
+      if (request.operation !== 'start') return;
+      const conflicts = await checkProvisioningConflicts(
+        request.payload.slug,
+        request.payload.domain?.hostname,
+      );
+      if (conflicts.slugTaken || conflicts.domainTaken) {
+        setPreflightError(
+          [
+            conflicts.slugTaken ? 'Ese slug ya está reservado por otro restaurante o alta.' : '',
+            conflicts.domainTaken ? 'Ese dominio ya está asociado a otro restaurante o alta.' : '',
+          ]
+            .filter(Boolean)
+            .join(' '),
+        );
+        return;
+      }
       const result = await provisionRestaurant(request);
       if (Array.isArray(result)) throw new Error('Respuesta de alta inválida');
       replaceJob(result);
     } catch (caught) {
       const api = caught as ApiError;
-      setError(api instanceof Error ? api.message : 'No se pudo iniciar el alta');
+      setPreflightError(api instanceof Error ? api.message : 'No se pudo iniciar el alta');
     } finally {
       setBusy(false);
     }
@@ -249,13 +310,14 @@ export function RestaurantProvisioningPanel() {
           <h2 id="restaurant-provisioning-title">Crear un restaurante</h2>
         </div>
         <p>
-          Una solicitud coordina Sanity, la web Astro, GitHub Pages y el acceso editorial del
-          cliente. Los identificadores externos se resuelven en el servidor.
+          Crea el espacio editorial, una web provisional y el acceso del cliente. Tendrás que
+          asignar el administrador de Sanity. Si eliges dominio propio, te indicaremos los pasos de
+          DNS, GitHub Pages y HTTPS.
         </p>
       </div>
       <form className="provisioning-form" onSubmit={submit}>
         <fieldset>
-          <legend>Restaurante y cliente</legend>
+          <legend>Datos obligatorios del restaurante</legend>
           <label>
             Nombre
             <input
@@ -274,6 +336,9 @@ export function RestaurantProvisioningPanel() {
               onChange={(event) => setSlug(event.target.value)}
             />
           </label>
+        </fieldset>
+        <fieldset>
+          <legend>Acceso del cliente</legend>
           <label>
             Email del cliente
             <input
@@ -317,6 +382,17 @@ export function RestaurantProvisioningPanel() {
               <option value="casual">Casual</option>
             </select>
           </label>
+          <figure className="preset-preview">
+            <img
+              src={`/component-library/preset-${preset}.webp`}
+              alt={`Ejemplo del diseño ${preset}`}
+              width="440"
+              height="250"
+            />
+            <figcaption>
+              Vista previa del diseño. El cliente añadirá su propio contenido.
+            </figcaption>
+          </figure>
           <div className="field-group">
             <span>Módulos</span>
             {moduleCatalog.map((module) => (
@@ -360,12 +436,23 @@ export function RestaurantProvisioningPanel() {
             </select>
           </label>
           <p className="muted">
-            Se mostrarán instrucciones DNS; la plataforma no toca el registrador.
+            URL prevista:{' '}
+            {domain.trim()
+              ? `https://${domain.trim().toLowerCase()}/`
+              : slug
+                ? `GitHub Pages · /${slug}-restaurant/`
+                : 'GitHub Pages (provisional)'}
+            . Puedes empezar con la provisional.
           </p>
         </fieldset>
         <button className="primary" disabled={busy || !releases.length}>
           Preparar restaurante completo
         </button>
+        <ActionFeedback
+          activity={busy && !currentId ? 'Comprobando disponibilidad y preparando el alta…' : ''}
+          error={preflightError}
+          message=""
+        />
       </form>
       <Feedback error={error} />
 
@@ -391,6 +478,29 @@ export function RestaurantProvisioningPanel() {
               <p>
                 {stageLabels[current.stage]} · intento {current.attempt_count}
               </p>
+              <p className="muted">
+                Última actualización:{' '}
+                <time dateTime={current.updated_at}>
+                  {new Date(current.updated_at).toLocaleString('es-ES')}
+                </time>
+              </p>
+              <ol className="stage-list" aria-label="Etapas del alta">
+                {Object.entries(stageLabels)
+                  .slice(0, 3)
+                  .map(([stage, label], index) => {
+                    const currentIndex = Object.keys(stageLabels).indexOf(current.stage);
+                    return (
+                      <li key={stage} className={index === currentIndex ? 'current' : undefined}>
+                        {label} ·{' '}
+                        {index < currentIndex
+                          ? 'Completado'
+                          : index === currentIndex
+                            ? 'Paso actual'
+                            : 'Pendiente'}
+                      </li>
+                    );
+                  })}
+              </ol>
               <section className="provisioning-console" aria-label="Actividad del alta">
                 <h4>Actividad del alta</h4>
                 {progressError && (
@@ -491,6 +601,62 @@ export function RestaurantProvisioningPanel() {
                       : 'Restaurante activo y web publicada.'}
                 </p>
               )}
+              {current.status === 'succeeded' && (
+                <div className="provisioning-summary">
+                  <strong>Restaurante creado</strong>
+                  <p>
+                    Diseño: {current.visual.preset ?? 'elegant'}.{' '}
+                    {progress?.job.request_id === current.request_id &&
+                    progress.invitationStatus === 'sent'
+                      ? 'Invitación enviada o acceso asignado.'
+                      : progress?.invitationStatus === 'failed'
+                        ? 'No se pudo enviar la invitación.'
+                        : current.invitation_id
+                          ? 'Invitación registrada. Comprueba el acceso del cliente.'
+                          : 'Comprueba el acceso del cliente.'}
+                  </p>
+                  <p>
+                    {current.dns
+                      ? current.dns.status === 'verified'
+                        ? 'Dominio personalizado confirmado.'
+                        : 'Web provisional publicada.'
+                      : 'Web provisional publicada. Puedes utilizarla como URL pública.'}
+                  </p>
+                  <p>
+                    Siguiente paso: configura la información, las páginas, la carta, las imágenes y
+                    los textos legales. Confirma que el cliente pueda entrar.
+                  </p>
+                </div>
+              )}
+              {current.dns && (
+                <div className="domain-check">
+                  <p role="status">
+                    {checkingDomain
+                      ? 'Comprobando DNS y HTTPS…'
+                      : readiness
+                        ? domainLabels[readiness.phase]
+                        : current.dns.status === 'verified'
+                          ? 'Dominio verificado.'
+                          : 'Dominio pendiente de verificación.'}
+                  </p>
+                  {readiness?.phase === 'redirect' && current.repository && (
+                    <p>
+                      El certificado está activo. Marca «Enforce HTTPS» en{' '}
+                      <a href={`https://github.com/${current.repository}/settings/pages`}>
+                        Settings → Pages
+                      </a>{' '}
+                      y vuelve a comprobar.
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    disabled={checkingDomain}
+                    onClick={() => void checkDomain(current.request_id)}
+                  >
+                    Comprobar dominio y HTTPS
+                  </button>
+                </div>
+              )}
               {current.site_url && (
                 <p>
                   <a href={current.site_url} target="_blank" rel="noreferrer">
@@ -513,7 +679,13 @@ export function RestaurantProvisioningPanel() {
                     Ir a la gestión editorial
                   </Link>
                 )}
-              {current.repository && <p>Repositorio: {current.repository}</p>}
+              {current.repository && (
+                <details>
+                  <summary>Detalles técnicos</summary>
+                  <p>Repositorio: {current.repository}</p>
+                  <p>Solicitud: {current.request_id}</p>
+                </details>
+              )}
               {current.dns?.status === 'dns_pending' && (
                 <div className="dns-instructions">
                   <h4>Conectar el dominio personalizado</h4>
@@ -561,7 +733,16 @@ export function RestaurantProvisioningPanel() {
                           <tr key={`${record.type}-${record.name}-${record.value}`}>
                             <td>{record.type}</td>
                             <td>{record.name}</td>
-                            <td>{record.value}</td>
+                            <td>
+                              {record.value}{' '}
+                              <button
+                                type="button"
+                                onClick={() => void copy(record.value)}
+                                aria-label={`Copiar ${record.type} ${record.value}`}
+                              >
+                                Copiar
+                              </button>
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -569,6 +750,7 @@ export function RestaurantProvisioningPanel() {
                   </div>
                 </div>
               )}
+              {copyMessage && <p role="status">{copyMessage}</p>}
               <div className="button-row">
                 <button
                   type="button"

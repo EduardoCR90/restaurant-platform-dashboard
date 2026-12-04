@@ -1235,3 +1235,80 @@ it('guarda el titular en borrador y exige textos revisados antes de publicar', a
   expect(docs.get(base.id)).toMatchObject(values);
   expect(docs.has('drafts.restaurant-legal')).toBe(false);
 });
+
+it('guarda y recupera contenido incompleto y solo publica los bloques visibles completos', async () => {
+  const { docs, store } = fakeStore();
+  const deps = { authorize: async () => store, canManageDesign: async () => true };
+  const id = 'drafts.unfinished';
+  docs.set(id, { _id: id, _type: 'page', _rev: 'incomplete', ...page });
+  const document = {
+    ...page,
+    seo: { title: '', description: '' },
+    blocks: [{ _type: 'imageText', _key: 'sample', enabled: true, title: 'Borrador', body: '' }],
+  };
+  const draft = await executeContent(
+    {
+      restaurantId,
+      action: 'save',
+      visualContractVersion: 2,
+      kind: 'page',
+      id: 'unfinished',
+      publishedRev: null,
+      draftRev: 'incomplete',
+      document,
+    },
+    deps,
+  );
+  expect(docs.get(id)).toMatchObject({ seo: { description: '' }, blocks: document.blocks });
+  expect(draft).toMatchObject({ document });
+  await expect(
+    executeContent(
+      {
+        restaurantId,
+        action: 'publish',
+        kind: 'page',
+        id: 'unfinished',
+        publishedRev: null,
+        draftRev: docs.get(id)?._rev,
+      },
+      deps,
+    ),
+  ).rejects.toThrow();
+  expect(docs.has('unfinished')).toBe(false);
+  const hidden = { ...page, blocks: [{ ...document.blocks[0], enabled: false }] };
+  await executeContent(
+    {
+      restaurantId,
+      action: 'save',
+      visualContractVersion: 2,
+      kind: 'page',
+      id: 'unfinished',
+      publishedRev: null,
+      draftRev: docs.get(id)?._rev,
+      document: hidden,
+    },
+    deps,
+  );
+  await executeContent(
+    {
+      restaurantId,
+      action: 'publish',
+      kind: 'page',
+      id: 'unfinished',
+      publishedRev: null,
+      draftRev: docs.get(id)?._rev,
+    },
+    deps,
+  );
+  expect(docs.get('unfinished')).toMatchObject(hidden);
+  expect(() =>
+    validateContent(
+      'page',
+      {
+        ...page,
+        blocks: [{ ...hidden.blocks[0], cta: { label: 'unsafe', href: 'javascript:evil()' } }],
+      },
+      'draft',
+    ),
+  ).toThrow();
+});

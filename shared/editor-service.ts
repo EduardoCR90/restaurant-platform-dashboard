@@ -188,7 +188,8 @@ async function validateReferences(store: ContentStore, kind: Kind, doc: JsonReco
         );
   }
   if (kind === 'page') {
-    const slug = (doc.slug as { current: string }).current;
+    const slug = (doc.slug as { current?: string } | undefined)?.current;
+    if (!slug) return;
     const found = await store.query<{ _id: string }[]>(
       '*[_type == "page" && slug.current == $slug && !(_id in [$id,$draft])][0...1]{_id}',
       { slug, id: id ?? '', draft: id ? `drafts.${id}` : '' },
@@ -234,7 +235,8 @@ function linkSlugs(value: unknown, found = new Set<string>()): Set<string> {
     value.forEach((item) => linkSlugs(item, found));
     return found;
   }
-  if (!value || typeof value !== 'object') return found;
+  if (!value || typeof value !== 'object' || ('enabled' in value && value.enabled === false))
+    return found;
   for (const [key, item] of Object.entries(value)) {
     const slug = key === 'href' ? internalSlug(item) : undefined;
     if (slug) found.add(slug);
@@ -257,7 +259,8 @@ function protectCorePageIdentity(published: SanityDocument | undefined, fields: 
     throw new HttpError(422, 'La portada debe permanecer publicada');
 }
 async function preventLinkedPageWithdrawal(store: ContentStore, doc: SanityDocument) {
-  const slug = (doc.slug as { current: string }).current;
+  const slug = (doc.slug as { current?: string } | undefined)?.current;
+  if (!slug) return;
   const sources = await store.query<JsonRecord[]>(
     '*[_type in $linkTypes && !(_id in path("drafts.**")) && !(_id in path("versions.**")) && _id != $id][0...1001]{_id,blocks,composition,editorial}',
     { linkTypes: ['page', 'settings'], id: doc._id },
@@ -399,7 +402,7 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
     if (singletonIds[req.kind])
       throw new HttpError(400, 'Los documentos únicos ya existen; edítalos desde su sección.');
     guardDesign(req.kind, undefined, req.document);
-    const fields = validateContent(req.kind, req.document);
+    const fields = validateContent(req.kind, req.document, 'draft');
     retainDesign(req.kind, undefined, fields);
     await validateReferences(store, req.kind, fields);
     // El sufijo se genera en Sanity (prefijo terminado en punto), sin IDs derivados de slugs.
@@ -505,7 +508,7 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
     );
   if (req.action === 'save') {
     guardDesign(req.kind, current.draft || current.published, req.document);
-    const fields = validateContent(req.kind, req.document);
+    const fields = validateContent(req.kind, req.document, 'draft');
     preserveVisualExtensions(req.kind, fields, current.draft || current.published);
     retainDesign(req.kind, current.draft || current.published, fields);
     await validateReferences(store, req.kind, fields, req.id);
