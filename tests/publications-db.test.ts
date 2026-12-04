@@ -22,6 +22,9 @@ beforeAll(async () => {
   );
   await db.exec(await readFile('supabase/migrations/202610310001_platform.sql', 'utf8'));
   await db.exec(await readFile('supabase/migrations/202610310002_publications.sql', 'utf8'));
+  await db.exec(
+    await readFile('supabase/migrations/20261204120954_restaurant_legal_access.sql', 'utf8'),
+  );
   await db.exec(`insert into auth.users values('${owner}'),('${other}'),('${staff}');
  insert into public.restaurants(id,name,slug,status) values('${a}','A','a','active'),('${b}','B','b','active');
  insert into public.restaurant_memberships(restaurant_id,user_id,role) values('${a}','${owner}','restaurant_owner'),('${b}','${other}','restaurant_owner'),('${a}','${staff}','restaurant_staff');
@@ -206,4 +209,26 @@ describe('publicaciones y despliegues: SQL real sin servicios remotos', () => {
       'Deployment unavailable',
     );
   });
+});
+
+it('permite solo a editores del restaurante consultar la integración legal sin módulo', async () => {
+  await db.exec(`update public.restaurant_modules set enabled=false where restaurant_id='${a}'`);
+  try {
+    expect(
+      (await asUser(owner, `select public.authorize_legal('${a}') as integration`)).rows,
+    ).toMatchObject([{ integration: { id: ia, projectId: 'projecta', dataset: 'production' } }]);
+    await expect(asUser(other, `select public.authorize_legal('${a}')`)).rejects.toMatchObject({
+      code: '42501',
+    });
+    await expect(asUser(staff, `select public.authorize_legal('${a}')`)).rejects.toMatchObject({
+      code: '42501',
+    });
+    const legal = await operation(hash('a'), null, da, 'restaurant-legal');
+    const ordinary = await operation(hash('b'), null, da, 'unrelated');
+    const query = `select id from public.publication_operations where id in ('${legal}','${ordinary}')`;
+    expect((await asUser(owner, query)).rows).toEqual([{ id: legal }]);
+    expect((await asUser(other, query)).rows).toEqual([]);
+  } finally {
+    await db.exec(`update public.restaurant_modules set enabled=true where restaurant_id='${a}'`);
+  }
 });

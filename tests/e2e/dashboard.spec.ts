@@ -12,7 +12,7 @@ const user = {
   user_metadata: {},
   created_at: '2026-10-31T00:00:00Z',
 };
-async function mockedWorkspace(page: Page, superAdmin = false) {
+async function mockedWorkspace(page: Page, superAdmin = false, contentModule = true) {
   const accessToken =
     Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url') +
     '.' +
@@ -79,9 +79,13 @@ async function mockedWorkspace(page: Page, superAdmin = false) {
         { restaurant_id: b, user_id: userId, role: 'restaurant_staff', status: 'active' },
       ];
     else if (url.pathname.includes('/rest/v1/restaurant_module_entitlements'))
-      body = [{ restaurant_id: restaurantId, module_key: 'content_management', granted: true }];
+      body = [
+        { restaurant_id: restaurantId, module_key: 'content_management', granted: contentModule },
+      ];
     else if (url.pathname.includes('/rest/v1/restaurant_modules'))
-      body = [{ restaurant_id: restaurantId, module_key: 'content_management', enabled: true }];
+      body = [
+        { restaurant_id: restaurantId, module_key: 'content_management', enabled: contentModule },
+      ];
     else if (url.pathname.includes('/rest/v1/restaurant_integrations')) body = [];
     else if (url.pathname.includes('/rpc/is_platform_admin')) body = superAdmin;
     else if (url.pathname.includes('/functions/v1/publications')) body = [];
@@ -844,4 +848,56 @@ test('la administración no ofrece eliminación al propietario', async ({ page }
   await page.goto('/administration');
   await expect(page.getByText('Requiere Super Admin.')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Eliminar un restaurante' })).toHaveCount(0);
+});
+
+test('el propietario configura y publica sus propios datos legales con el módulo editorial desactivado', async ({
+  page,
+}) => {
+  await mockedWorkspace(page, false, false);
+  const fields: Record<string, string> = {
+    'Nombre o razón social del titular': 'Titular de ensayo',
+    'NIF/CIF': 'IDENTIFICADOR DE ENSAYO',
+    'Domicilio fiscal': 'Domicilio de ensayo',
+    'Correo de contacto legal': 'legal@example.test',
+    'Responsable del tratamiento': 'Responsable de ensayo',
+    'Aviso legal': 'Aviso para la prueba.',
+    'Política de privacidad': 'Privacidad para la prueba.',
+    'Política de cookies': 'Cookies para la prueba.',
+  };
+  let saved: Record<string, unknown> | undefined;
+  let published = false;
+  await page.route(`https://${project}.supabase.co/functions/v1/content`, async (route) => {
+    const input = route.request().postDataJSON();
+    expect(input).toMatchObject({ restaurantId, kind: 'legal', id: 'restaurant-legal' });
+    if (input.action === 'save') saved = input.document;
+    if (input.action === 'publish') {
+      expect(input.draftRev).toBe('draft-legal');
+      published = true;
+    }
+    await route.fulfill({
+      json: {
+        id: 'restaurant-legal',
+        kind: 'legal',
+        visualContractVersion: 2,
+        permissions: { contractVersion: 1, manageDesign: false, designDraft: false },
+        draftRev: saved && !published ? 'draft-legal' : null,
+        publishedRev: published ? 'published-legal' : null,
+        document: saved ?? {},
+      },
+    });
+  });
+  await page.goto('/content/legal/restaurant-legal');
+  await expect(
+    page.getByRole('heading', { name: 'Legal y privacidad', exact: true }),
+  ).toBeVisible();
+  for (const [label, value] of Object.entries(fields)) {
+    await page.getByLabel(label, { exact: true }).fill(value);
+  }
+  await page.getByLabel('Confirmo la revisión de los datos y textos antes de publicarlos').check();
+  await page.getByRole('button', { name: 'Guardar borrador', exact: true }).click();
+  await expect.poll(() => saved?.ownerName).toBe('Titular de ensayo');
+  expect(saved).toMatchObject({ taxId: 'IDENTIFICADOR DE ENSAYO', reviewed: true });
+  page.on('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: /^Publicar cambios/ }).click();
+  await expect.poll(() => published).toBe(true);
 });

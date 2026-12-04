@@ -25,11 +25,15 @@ Deno.serve(
       authorize: async (restaurantId) => {
         const integration = await resolveContentIntegration(restaurantId, {
           authorize: async (id) => {
-            const { data, error } = await client.rpc('authorize_content', { restaurant: id });
+            const rpc =
+              'kind' in input && input.kind === 'legal' ? 'authorize_legal' : 'authorize_content';
+            const { data, error } = await client.rpc(rpc, { restaurant: id });
             if (error)
               throw new HttpError(
                 403,
-                'Sin autorización editorial, módulo no contratado/desactivado o integración pendiente',
+                rpc === 'authorize_legal'
+                  ? 'Necesitas permisos de propietario o responsable y una integración editorial activa.'
+                  : 'Sin autorización editorial, módulo no contratado/desactivado o integración pendiente',
               );
             return data;
           },

@@ -81,6 +81,18 @@ export async function configureTemplateGovernance(operation, api) {
   assert.equal(typeof restaurantRemovalReady, 'boolean');
   const lifecycleRecreationReady = astroSanityContract[0].lifecycle_recreation;
   assert.equal(typeof lifecycleRecreationReady, 'boolean');
+  const legalQuery =
+    "select to_regprocedure('public.authorize_legal(uuid)') is not null as legal_rpc, exists(select 1 from pg_policies where schemaname='public' and tablename='publication_operations' and policyname='tenant_legal_publications') as legal_rls";
+  const inspectLegal = async () =>
+    (
+      await api('database/query', {
+        method: 'POST',
+        body: { query: legalQuery, read_only: true },
+      })
+    )[0];
+  const legal = await inspectLegal();
+  assert.equal(typeof legal?.legal_rpc, 'boolean');
+  assert.equal(legal.legal_rpc, legal.legal_rls, 'Partial legal schema; stop for review');
   if (operation === 'inspect')
     return {
       status: 'inspected-read-only',
@@ -93,6 +105,7 @@ export async function configureTemplateGovernance(operation, api) {
       provisioningStabilityReady,
       restaurantRemovalReady,
       lifecycleRecreationReady,
+      legalReady: legal.legal_rpc,
     };
   const catalog = JSON.parse(
     await readFile(new URL('../ops/template-releases.json', import.meta.url), 'utf8'),
@@ -218,6 +231,21 @@ export async function configureTemplateGovernance(operation, api) {
       },
     });
 
+  if (!legal.legal_rpc) {
+    await api('database/query', {
+      method: 'POST',
+      body: {
+        query: await readFile(
+          new URL(
+            '../supabase/migrations/20261204120954_restaurant_legal_access.sql',
+            import.meta.url,
+          ),
+          'utf8',
+        ),
+      },
+    });
+    assert.deepEqual(await inspectLegal(), { legal_rpc: true, legal_rls: true });
+  }
   // Catalog is reviewed code, not HTTP input. Refuse conflicting immutable releases.
   const rows = catalog
     .map(

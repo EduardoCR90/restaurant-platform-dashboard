@@ -64,6 +64,15 @@ function fakeStore() {
       let result: unknown = [];
       if (query.startsWith('*[_id in [$id,$draft]]'))
         result = [...docs.values()].filter((d) => d._id === params.id || d._id === params.draft);
+      else if (params.routes)
+        result =
+          [...docs.values()].find(
+            (d) =>
+              d._type === 'page' &&
+              !d._id.startsWith('drafts.') &&
+              d.status !== 'hidden' &&
+              (params.routes as string[]).includes((d.slug as { current: string })?.current),
+          )?.slug ?? null;
       else if (params.linkTypes)
         result = [...docs.values()].filter(
           (d) =>
@@ -1175,4 +1184,54 @@ describe('configuración editorial en un dataset vacío', () => {
     }
     expect(store.mutate).not.toHaveBeenCalled();
   });
+});
+
+it('guarda el titular en borrador y exige textos revisados antes de publicar', async () => {
+  const { docs, store } = fakeStore();
+  const deps = { authorize: async () => store };
+  const base = { restaurantId, kind: 'legal' as const, id: 'restaurant-legal' };
+  const values = {
+    ownerName: 'Titular de ensayo',
+    taxId: 'PRUEBA',
+    fiscalAddress: 'Calle de ensayo',
+    email: 'legal@example.test',
+    controller: 'Responsable de ensayo',
+    notice: 'Aviso de ensayo',
+    privacy: 'Privacidad de ensayo',
+    cookies: 'Cookies de ensayo',
+  };
+  docs.set('drafts.restaurant-legal', {
+    _id: 'drafts.restaurant-legal',
+    _type: 'legal',
+    _rev: 'test-1',
+    ...values,
+    privacy: '[Completar]',
+    reviewed: true,
+  });
+  const publication = {
+    ...base,
+    action: 'publish' as const,
+    draftRev: 'test-1',
+    publishedRev: null,
+  };
+  await expect(executeContent(publication, deps)).rejects.toMatchObject({ status: 422 });
+  expect(docs.has(base.id)).toBe(false);
+  docs.set('drafts.restaurant-legal', {
+    _id: 'drafts.restaurant-legal',
+    _type: 'legal',
+    _rev: 'test-1',
+    ...values,
+    reviewed: true,
+  });
+  docs.set('legacy', {
+    _id: 'legacy',
+    _type: 'page',
+    _rev: 'legacy-rev',
+    slug: { current: 'privacidad' },
+  });
+  await expect(executeContent(publication, deps)).rejects.toMatchObject({ status: 409 });
+  docs.delete('legacy');
+  await executeContent(publication, deps);
+  expect(docs.get(base.id)).toMatchObject(values);
+  expect(docs.has('drafts.restaurant-legal')).toBe(false);
 });

@@ -1,3 +1,4 @@
+import { legalPublicationReady, legalRoutes, type LegalSettings } from './legal.ts';
 import { managedVisualKeys } from './visual.ts';
 import { designChanged, designBlockFields } from './editorial-permissions.ts';
 import { isWithdrawn, canWithdraw } from './editorial-state.ts';
@@ -197,6 +198,7 @@ async function validateReferences(store: ContentStore, kind: Kind, doc: JsonReco
 }
 
 function guardField(kind: Kind) {
+  if (kind === 'legal') return 'ownerName';
   return kind === 'gallery' ? 'images' : ['page', 'story'].includes(kind) ? 'title' : 'name';
 }
 function revisionGuard(kind: Kind, doc: SanityDocument, rev: string | null): JsonRecord {
@@ -543,6 +545,22 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
   if (!draft) throw new HttpError(409, 'No hay borrador para publicar');
   guardDesign(req.kind, current.published, draft);
   const fields = validateContent(req.kind, clean(draft));
+  if (req.kind === 'legal' && !legalPublicationReady(fields as LegalSettings))
+    throw new HttpError(
+      422,
+      'Completa los datos del titular, los tres textos y su revisión antes de publicar.',
+    );
+  if (req.kind === 'legal') {
+    const collision = await store.query<string | null>(
+      '*[_type == "page" && !(_id in path("drafts.**")) && coalesce(status, "published") == "published" && slug.current in $routes][0].slug.current',
+      { routes: Object.keys(legalRoutes) },
+    );
+    if (collision)
+      throw new HttpError(
+        409,
+        'Ya existe una página publicada con una ruta legal. Revisa las páginas antes de publicar.',
+      );
+  }
   preserveVisualExtensions(req.kind, fields, draft);
   retainDesign(req.kind, current.published, fields);
   await validateReferences(store, req.kind, fields, req.id);

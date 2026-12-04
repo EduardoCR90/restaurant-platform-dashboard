@@ -1,3 +1,5 @@
+import { legalId, legalRoutes, legalSchema } from './legal.ts';
+import { allergenCodes } from './allergens.ts';
 import { storedThemeSchema, variantOptions } from './visual.ts';
 import { z } from 'zod';
 import { editorialSchemas } from './editorial.ts';
@@ -214,6 +216,7 @@ export const slug = z
         '_astro',
         'robots',
         'sitemap',
+        ...Object.keys(legalRoutes),
       ].includes(v),
     'Ruta reservada',
   );
@@ -268,6 +271,11 @@ export const documentSchemas = {
     category: reference,
     image: image.nullish(),
     allergens: strings,
+    allergenCodes: z
+      .array(z.enum(allergenCodes))
+      .max(14)
+      .refine((value) => new Set(value).size === value.length)
+      .optional(),
     available: z.boolean(),
     visible: z.boolean().optional(),
     featured: z.boolean(),
@@ -311,8 +319,9 @@ export const documentSchemas = {
     image: image.nullish(),
   }),
   gallery: z.object({ images: z.array(image).max(100) }),
+  legal: legalSchema,
 };
-export const kinds = ['page', 'category', 'dish', 'settings', 'story', 'gallery'] as const;
+export const kinds = ['page', 'category', 'dish', 'settings', 'story', 'gallery', 'legal'] as const;
 export const kindSchema = z.enum(kinds);
 export type Kind = z.infer<typeof kindSchema>;
 export type Block = z.infer<typeof blockSchema>;
@@ -331,12 +340,19 @@ export function validateContent(kind: Kind, value: unknown): JsonRecord {
       )
         throw new Error('Fechas del aviso inválidas');
   }
+  if ('services' in result && result.services) {
+    return {
+      ...result,
+      services: result.services.map((service) => ({ ...service, _type: 'legalService' })),
+    };
+  }
   return result;
 }
 export const singletonIds: Partial<Record<Kind, string>> = {
   settings: 'restaurant-settings',
   story: 'restaurant-story',
   gallery: 'restaurant-gallery',
+  legal: legalId,
 };
 export const revision = z.string().min(1).max(200).nullable();
 export const contentRequest = z.discriminatedUnion('action', [

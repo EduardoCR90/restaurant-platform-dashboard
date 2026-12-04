@@ -44,6 +44,7 @@ const astroSanityContractReady = {
   restaurant_removal: true,
   lifecycle_recreation: true,
 };
+const legalReady = { legal_rpc: true, legal_rls: true };
 const protections = {
   modules_protected: true,
   admin_protected: true,
@@ -66,7 +67,9 @@ test('inspect is read-only and refuses a partial schema', async () => {
             ? [completeReady]
             : calls.length === 5
               ? [hybridReady]
-              : [astroSanityContractReady];
+              : calls.length === 6
+                ? [astroSanityContractReady]
+                : [legalReady];
   });
   assert.equal(result.schemaReady, true);
   assert.equal(result.provisioningReady, true);
@@ -74,7 +77,8 @@ test('inspect is read-only and refuses a partial schema', async () => {
   assert.equal(result.completeProvisioningReady, true);
   assert.equal(result.hybridSanityReady, true);
   assert.equal(result.astroSanityContractReady, true);
-  assert.equal(calls.length, 6);
+  assert.equal(calls.length, 7);
+  assert.equal(result.legalReady, true);
   assert.equal(calls[0].options.body.read_only, true);
   await assert.rejects(
     configureTemplateGovernance('apply', async () => [{ ...ready, builds: false }]),
@@ -91,6 +95,7 @@ test('apply checks immutable release identity and module/RPC privilege protectio
     if (queries.length === 4) return [completeReady];
     if (queries.length === 5) return [hybridReady];
     if (queries.length === 6) return [astroSanityContractReady];
+    if (options.body.query.includes('as legal_rpc')) return [legalReady];
     if (options.body.read_only) return [protections];
     return [];
   });
@@ -115,6 +120,7 @@ test('apply installs the reviewed provisioning migration only when the whole sch
     if (queries.length === 4) return [completeReady];
     if (queries.length === 5) return [hybridReady];
     if (queries.length === 6) return [astroSanityContractReady];
+    if (options.body.query.includes('as legal_rpc')) return [legalReady];
     if (options.body.read_only) return [protections];
     return [];
   });
@@ -134,6 +140,7 @@ test('apply installs the reviewed Astro provisioning migration only when fully a
     if (queries.length === 4) return [completeReady];
     if (queries.length === 5) return [hybridReady];
     if (queries.length === 6) return [astroSanityContractReady];
+    if (options.body.query.includes('as legal_rpc')) return [legalReady];
     if (options.body.read_only) return [protections];
     return [];
   });
@@ -153,6 +160,7 @@ test('apply installs the complete provisioning migration only when fully absent'
       return [Object.fromEntries(Object.keys(completeReady).map((key) => [key, false]))];
     if (queries.length === 5) return [hybridReady];
     if (queries.length === 6) return [astroSanityContractReady];
+    if (options.body.query.includes('as legal_rpc')) return [legalReady];
     if (options.body.read_only) return [protections];
     return [];
   });
@@ -172,6 +180,7 @@ test('apply installs hybrid Sanity pause only when the reviewed schema is fully 
     if (queries.length === 5)
       return [Object.fromEntries(Object.keys(hybridReady).map((key) => [key, false]))];
     if (queries.length === 6) return [astroSanityContractReady];
+    if (options.body.query.includes('as legal_rpc')) return [legalReady];
     if (options.body.read_only) return [protections];
     return [];
   });
@@ -198,6 +207,7 @@ test('apply upgrades Astro completion to the external Sanity project contract on
           lifecycle_recreation: true,
         },
       ];
+    if (options.body.query.includes('as legal_rpc')) return [legalReady];
     if (options.body.read_only) return [protections];
     return [];
   });
@@ -226,6 +236,7 @@ test('apply instala el checkpoint de estabilidad antes de desplegar código', as
       restaurant_removal: true,
       lifecycle_recreation: true,
     },
+    legalReady,
     protections,
   ];
   await configureTemplateGovernance('apply', async (_path, { body }) => {
@@ -252,6 +263,7 @@ test('apply instala el flujo de eliminación sin ejecutarlo', async () => {
       restaurant_removal: false,
       lifecycle_recreation: false,
     },
+    legalReady,
     protections,
   ];
   await configureTemplateGovernance('apply', async (_path, { body }) => {
@@ -267,4 +279,36 @@ test('apply instala el flujo de eliminación sin ejecutarlo', async () => {
     calls.filter((call) => call.query.startsWith('select public.admin_restaurant_removal')).length,
     0,
   );
+});
+
+test('legal rollout distinguishes a missing migration from an incomplete installation', async () => {
+  for (const complete of [false, true]) {
+    const reads = [
+      ready,
+      provisioningReady,
+      astroReady,
+      completeReady,
+      hybridReady,
+      astroSanityContractReady,
+      { legal_rpc: false, legal_rls: !complete },
+      legalReady,
+      protections,
+    ];
+    const writes = [];
+    const rollout = configureTemplateGovernance('apply', async (_path, { body }) => {
+      if (body.read_only) return [reads.shift()];
+      writes.push(body.query);
+      return [];
+    });
+    if (complete) {
+      await rollout;
+      assert.equal(
+        writes.filter((query) => query.includes('create policy tenant_legal_publications')).length,
+        1,
+      );
+    } else {
+      await assert.rejects(rollout, /Partial legal schema/);
+      assert.deepEqual(writes, []);
+    }
+  }
 });

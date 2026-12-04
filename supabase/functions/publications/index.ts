@@ -1,3 +1,4 @@
+import { legalId } from '../../../shared/legal.ts';
 import { z } from 'zod';
 import { authenticate } from '../_shared/auth.ts';
 import { handler, limitedJson } from '../_shared/http.ts';
@@ -66,7 +67,8 @@ Deno.serve(
         .strict()
         .parse(input);
       // Permisos frescos antes de usar el cliente privilegiado de metadatos.
-      const authorization = await client.rpc('authorize_content', {
+      const rpc = query.documentId === legalId ? 'authorize_legal' : 'authorize_content';
+      const authorization = await client.rpc(rpc, {
         restaurant: query.restaurantId,
       });
       if (authorization.error) throw new HttpError(403, 'Sin autorización editorial');
