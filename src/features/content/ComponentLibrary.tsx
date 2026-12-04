@@ -31,10 +31,14 @@ function ComponentGuide({ type }: { type: BlockType }) {
         {component.description} {component.advice}
       </p>
       <h3>Variantes y ejemplos</h3>
-      <p>
-        {component.allowedVariants.join(', ')}. Si la presentación se deja en «Heredar», se usa el
-        valor del preset cuando está configurado.
-      </p>
+      {component.variantOptions.length > 0 && (
+        <p>
+          Presentación:{' '}
+          {component.variantOptions.map((option) => component.labels[option] ?? option).join(', ')}.
+          Si se deja en «Heredar», se usa el valor del preset cuando está configurado.
+        </p>
+      )}
+      {component.alignment && <p>Alineación del texto: izquierda o centro.</p>}
       <div className="component-examples">
         {(component.variants ?? [[type, component.label]]).map(([key, label]) => (
           <figure key={key}>
