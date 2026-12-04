@@ -1014,3 +1014,28 @@ select {
     grid-template-columns: 1fr;
   }
 }
+
+.provisioning-console .stage-list {
+  max-height: 22rem;
+  overflow-y: auto;
+  padding: 0 0.75rem;
+  margin: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+}
+
+.provisioning-console li {
+  display: grid;
+  padding-block: 0.6rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.provisioning-console li:last-child {
+  border-bottom: 0;
+}
+
+.provisioning-console time,
+.provisioning-console li span {
+  color: var(--muted);
+  font-size: 0.85rem;
+}

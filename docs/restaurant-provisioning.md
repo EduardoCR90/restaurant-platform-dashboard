@@ -64,3 +64,11 @@ Un timeout o 5xx de un POST puede ocultar un éxito. Para el bootstrap se espera
 Sanity guarda el checkpoint `project_creating` antes de enviar el POST que asigna un ID externo. Si vence el lease durante la creación del proyecto o la emisión de la credencial, el job pasa a revisión manual. Una respuesta 429 definitiva puede reintentarse con backoff. Un timeout o resultado incierto al crear proyectos o tokens nunca provoca un segundo POST a ciegas. El dataset se busca por nombre y se comprueba que sea público. La verificación de Administrator sigue usando la Access API de solo lectura y la misma credencial de organización.
 
 Los checkpoints de Supabase aceptan una repetición con la misma identidad y evidencia. Ante una posible invitación ya aceptada por Auth se comprueba si el usuario existe antes de continuar. El dashboard muestra el código y checkpoint del trabajo hijo, además del identificador de solicitud. Los errores de permisos, contrato o recursos incompatibles requieren corregir la causa antes de continuar.
+
+### Conectar un dominio y confirmar el alta
+
+1. Solicita el dominio en el alta. Verifica su propiedad en GitHub con el TXT de la cuenta u organización propietaria.
+2. Aplica en el registrador los registros de **Conectar el dominio personalizado** y espera a que se propaguen.
+3. En **Settings → Pages**, guarda el dominio. Activa **Enforce HTTPS** cuando GitHub apruebe el certificado.
+4. En **Actions**, ejecuta **Deploy restaurant website** en `main`. El template 0.5.1 toma el host y la ruta base de GitHub Pages al compilar. El dashboard espera el despliegue satisfactorio, el host exacto y el certificado aprobado antes de mostrar la URL definitiva.
+5. Abre la web y accede a **Gestión editorial** desde el alta. Los eventos guardados muestran los checkpoints, fallos e intervenciones manuales. Las altas anteriores a la consola conservan su estado y registran eventos desde su siguiente cambio.

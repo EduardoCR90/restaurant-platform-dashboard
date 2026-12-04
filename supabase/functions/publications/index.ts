@@ -6,6 +6,7 @@ import { publicationAdmin, checkDatabase } from '../_shared/publications.ts';
 import { verifyGithubIdentity } from '../../../shared/github-oidc.ts';
 import { deploymentReportSchema } from '../../../shared/publications.ts';
 import { HttpError } from '../../../shared/editor-service.ts';
+import { githubManagement, githubProvisioningConfiguration } from '../_shared/github-management.ts';
 import { githubKeys } from '../_shared/github-jwks.ts';
 Deno.serve(
   handler(
@@ -25,7 +26,7 @@ Deno.serve(
         const db = publicationAdmin();
         const { data: target, error } = await db
           .from('website_deployments')
-          .select('id')
+          .select('id,restaurant_id')
           .eq('repository', claims.repository)
           .eq('repository_id', claims.repository_id)
           .eq('enabled', true)
@@ -54,6 +55,40 @@ Deno.serve(
               })
             ).error,
           );
+        }
+        if (report.phase === 'succeeded' && report.siteUrl) {
+          const { data: domain, error: domainError } = await db
+            .from('restaurant_domains')
+            .select('hostname,status')
+            .eq('restaurant_id', target.restaurant_id)
+            .maybeSingle();
+          checkDatabase(domainError);
+          if (
+            domain?.status === 'dns_pending' &&
+            report.siteUrl === `https://${domain.hostname}/`
+          ) {
+            try {
+              const github = githubManagement(
+                githubProvisioningConfiguration((name) => Deno.env.get(name)),
+              );
+              const pages = await github.getPages(claims.repository);
+              if (
+                pages?.cname === domain.hostname &&
+                pages?.https_certificate?.state === 'approved'
+              ) {
+                const result = await db.rpc('report_verified_pages_domain', {
+                  target: target.id,
+                  run: claims.run_id,
+                  attempt: Number(claims.run_attempt),
+                  sha: claims.sha,
+                  site: report.siteUrl,
+                });
+                checkDatabase(result.error);
+              }
+            } catch {
+              console.warn('Pages: domain identity or certificate could not be confirmed');
+            }
+          }
         }
         return { recorded: true, deployRequired: recorded.data !== false };
       }

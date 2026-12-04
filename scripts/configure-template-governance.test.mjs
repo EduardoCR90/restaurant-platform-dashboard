@@ -44,7 +44,13 @@ const astroSanityContractReady = {
   restaurant_removal: true,
   lifecycle_recreation: true,
 };
-const legalReady = { legal_rpc: true, legal_rls: true };
+const legalReady = {
+  legal_rpc: true,
+  legal_rls: true,
+  progress_events: true,
+  progress_rpc: true,
+  domain_rpc: true,
+};
 const protections = {
   modules_protected: true,
   admin_protected: true,
@@ -290,7 +296,7 @@ test('legal rollout distinguishes a missing migration from an incomplete install
       completeReady,
       hybridReady,
       astroSanityContractReady,
-      { legal_rpc: false, legal_rls: !complete },
+      { ...legalReady, legal_rpc: false, legal_rls: !complete },
       legalReady,
       protections,
     ];
