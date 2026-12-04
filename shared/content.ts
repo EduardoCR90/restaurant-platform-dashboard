@@ -326,8 +326,171 @@ export const kindSchema = z.enum(kinds);
 export type Kind = z.infer<typeof kindSchema>;
 export type Block = z.infer<typeof blockSchema>;
 export type JsonRecord = Record<string, unknown>;
-export function validateContent(kind: Kind, value: unknown): JsonRecord {
-  const result = documentSchemas[kind].parse(value);
+const draftText = z.string().trim().max(20000).optional();
+const draftImageObject = image.extend({
+  alt: z.string().trim().max(500).optional(),
+  asset: reference.optional(),
+});
+const draftImage = draftImageObject.nullish();
+const draftLinkFields = link.extend({
+  label: z.string().trim().max(120).optional(),
+  href: z.union([z.literal(''), link.shape.href]).optional(),
+});
+const draftLink = draftLinkFields.nullish();
+const draftCopy = editorialSchemas(draftLinkFields, false);
+const draftBlockOptions = blockSchema.options.map((block) => {
+  const shape = block.shape;
+  const draft = block.extend({});
+  switch (shape._type.value) {
+    case 'hero':
+    case 'imageText':
+    case 'cta':
+      return draft.extend({
+        title: draftText,
+        image: draftImage,
+        cta: draftLink,
+        ...('body' in shape ? { body: draftText } : {}),
+      });
+    case 'galleryBlock':
+      return draft.extend({ images: z.array(draftImageObject).max(100).optional() });
+    case 'richText':
+      return draft.extend({ body: z.array(richBody.element).max(200).optional() });
+    case 'cards':
+      return draft.extend({
+        items: z
+          .array(
+            z.object({
+              _key: key,
+              _type: z.literal('editorialCard').optional(),
+              title: draftText,
+              description: draftText,
+              image: draftImage,
+              link: draftLink,
+            }),
+          )
+          .max(50)
+          .optional(),
+      });
+    case 'faq':
+      return draft.extend({
+        items: z
+          .array(
+            z.object({
+              _key: key,
+              _type: z.literal('questionAnswer').optional(),
+              question: draftText,
+              answer: draftText,
+            }),
+          )
+          .max(100)
+          .optional(),
+      });
+    case 'notice':
+      return draft.extend({ text: draftText, cta: draftLink });
+    default:
+      return draft;
+  }
+});
+const draftBlocks = z.discriminatedUnion('_type', [
+  draftBlockOptions[0]!,
+  ...draftBlockOptions.slice(1),
+]);
+const draftSchemas = {
+  page: documentSchemas.page.partial().extend({
+    composition: draftCopy.composition.nullish(),
+    title: draftText,
+    slug: documentSchemas.page.shape.slug
+      .extend({ current: z.union([z.literal(''), slug]).optional() })
+      .optional(),
+    seo: seo
+      .partial()
+      .extend({
+        title: z.string().max(200).optional(),
+        description: z.string().max(180).optional(),
+        image: draftImage,
+      })
+      .optional(),
+    image: draftImage,
+    blocks: z.array(draftBlocks).max(100).optional(),
+  }),
+  category: documentSchemas.category.partial().extend({ name: z.string().max(200).optional() }),
+  dish: documentSchemas.dish.partial().extend({
+    name: z.string().max(200).optional(),
+    description: draftText,
+    image: draftImage,
+    category: z.preprocess(
+      (value) =>
+        value && typeof value === 'object' && '_ref' in value && value._ref === ''
+          ? undefined
+          : value,
+      reference.optional(),
+    ),
+  }),
+  settings: documentSchemas.settings.partial().extend({
+    editorial: draftCopy.editorial.nullish(),
+    name: z.string().max(120).optional(),
+    tagline: draftText,
+    concept: draftText,
+    address: draftText,
+    phone: draftText,
+    email: z.union([z.literal(''), z.email()]).optional(),
+    logo: draftImage,
+    socialImage: draftImage,
+    hours: z
+      .array(
+        z.object({
+          _key: key.optional(),
+          _type: z.literal('openingHours').optional(),
+          days: draftText,
+          time: draftText,
+        }),
+      )
+      .max(50)
+      .optional(),
+  }),
+  story: documentSchemas.story.partial().extend({
+    title: draftText,
+    body: draftText,
+    philosophy: draftText,
+    chefName: draftText,
+    chefBio: draftText,
+    image: draftImage,
+  }),
+  gallery: documentSchemas.gallery
+    .partial()
+    .extend({ images: z.array(draftImageObject).max(100).optional() }),
+  legal: legalSchema.extend({
+    services: z
+      .array(
+        legalSchema.shape.services.unwrap().element.extend({
+          provider: z.string().trim().max(200).optional(),
+          purpose: z.string().trim().max(500).optional(),
+        }),
+      )
+      .max(40)
+      .optional(),
+  }),
+};
+// The renderer skips explicitly disabled blocks before parsing them. Keep their draft fields
+// available to editors and validate the shape and security constraints even while disabled.
+const publicationBlock = z.unknown().transform((value, ctx) => {
+  const hidden =
+    value && typeof value === 'object' && 'enabled' in value && value.enabled === false;
+  const parsed = (hidden ? draftBlocks : blockSchema).safeParse(value);
+  if (parsed.success) return parsed.data;
+  for (const issue of parsed.error.issues) ctx.addIssue({ ...issue });
+  return z.NEVER;
+});
+const publishSchemas = {
+  ...documentSchemas,
+  page: documentSchemas.page.extend({ blocks: z.array(publicationBlock).max(100).optional() }),
+};
+export function validateContent(
+  kind: Kind,
+  value: unknown,
+  stage: 'draft' | 'publish' = 'publish',
+): JsonRecord {
+  const result = (stage === 'draft' ? draftSchemas : publishSchemas)[kind].parse(value);
   if ('blocks' in result && result.blocks) {
     const keys = result.blocks.map((b) => b._key);
     if (new Set(keys).size !== keys.length) throw new Error('Hay bloques con claves duplicadas');

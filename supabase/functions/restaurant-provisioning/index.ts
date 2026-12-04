@@ -1,3 +1,5 @@
+import { describeDomain } from '../../../shared/pages-readiness.ts';
+import { githubManagement, githubProvisioningConfiguration } from '../_shared/github-management.ts';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   restaurantProvisioningJob,
@@ -191,7 +193,87 @@ Deno.serve(
       });
       if (error) databaseFailure();
       if (!data) throw new HttpError(404, 'No se encontró el alta');
-      return provisioningProgress.parse(data);
+      const progress = provisioningProgress.parse(data);
+      if (!progress.job.invitation_id || !progress.job.restaurant_id) return progress;
+      const invitation = await admin
+        .from('restaurant_invitations')
+        .select('status')
+        .eq('id', progress.job.invitation_id)
+        .eq('restaurant_id', progress.job.restaurant_id)
+        .maybeSingle();
+      return provisioningProgress.parse({
+        ...progress,
+        invitationStatus: invitation.error ? null : (invitation.data?.status ?? null),
+      });
+    }
+
+    if (input.operation === 'preflight') {
+      const { slug, hostname } = input.payload;
+      const results = await Promise.all([
+        admin.from('restaurants').select('id').eq('slug', slug).limit(1),
+        admin.from('restaurant_provisioning_jobs').select('request_id').eq('slug', slug).limit(1),
+        hostname
+          ? admin.from('restaurant_domains').select('hostname').eq('hostname', hostname).limit(1)
+          : null,
+        hostname
+          ? admin
+              .from('restaurant_provisioning_jobs')
+              .select('request_id')
+              .eq('custom_domain', hostname)
+              .limit(1)
+          : null,
+      ]);
+      if (results.some((result) => result?.error)) databaseFailure();
+      return {
+        slugTaken: results.slice(0, 2).some((result) => !!result?.data?.length),
+        domainTaken: results.slice(2).some((result) => !!result?.data?.length),
+      };
+    }
+    if (input.operation === 'domain_check') {
+      const { data, error } = await admin.rpc('admin_restaurant_progress', {
+        actor: user.id,
+        request: input.payload.request_id,
+      });
+      if (error) databaseFailure();
+      if (!data) throw new HttpError(404, 'No se encontró el alta.');
+      const { job } = provisioningProgress.parse(data);
+      if (!job.dns || !job.repository)
+        throw new HttpError(409, 'El alta todavía no tiene un dominio para verificar.');
+      const { hostname, status, records } = job.dns;
+      try {
+        const gh = githubManagement(githubProvisioningConfiguration(environment));
+        const pages = await gh.getPages(job.repository);
+        let dns: boolean | null = null;
+        if (pages?.cname === hostname && pages.https_certificate?.state !== 'approved') {
+          const answers = await Promise.race([
+            Promise.allSettled(
+              [...new Set(records.map((record) => record.type))].map(async (type) => ({
+                type,
+                values: await Deno.resolveDns(hostname, type),
+              })),
+            ),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
+          ]);
+          if (answers) {
+            const values = answers.flatMap((answer) =>
+              answer.status === 'fulfilled' ? answer.value.values : [],
+            );
+            if (values.length)
+              dns = records.some((record) =>
+                values.some((value) => value.replace(/\.$/, '').toLowerCase() === record.value),
+              );
+            else if (
+              answers.every(
+                (answer) => answer.status === 'rejected' && answer.reason?.name === 'NotFound',
+              )
+            )
+              dns = false;
+          }
+        }
+        return describeDomain(hostname, status === 'verified', pages, dns);
+      } catch {
+        return describeDomain(hostname, status === 'verified', null, null);
+      }
     }
 
     const payload: Record<string, unknown> = { request_id: input.payload.request_id };

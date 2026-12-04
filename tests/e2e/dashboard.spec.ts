@@ -420,9 +420,10 @@ test('composición permite reordenar y ocultar sin borrar los bloques (API de en
 }) => {
   await mockedWorkspace(page, true);
   await page.goto('/content/page/page1');
-  await page.getByLabel('Tipo de bloque').selectOption('divider');
-  await page.getByRole('button', { name: 'Añadir bloque', exact: true }).click();
-  await page.getByRole('button', { name: 'Añadir bloque', exact: true }).click();
+  await page.getByText('Biblioteca de componentes', { exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Buscar componentes' }).fill('Separador');
+  await page.getByRole('button', { name: 'Añadir Separador', exact: true }).click();
+  await page.getByRole('button', { name: 'Añadir Separador', exact: true }).click();
   await page.getByRole('button', { name: 'Ocultar bloque 1', exact: true }).click();
   await page.getByRole('button', { name: 'Bajar bloque 1', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Mostrar bloque 2', exact: true })).toBeVisible();
@@ -639,6 +640,16 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
         });
         return;
       }
+      if (request.operation === 'preflight') {
+        await route.fulfill({ json: { slugTaken: false, domainTaken: false } });
+        return;
+      }
+      if (request.operation === 'domain_check') {
+        await route.fulfill({
+          json: { phase: domainVerified ? 'verified' : 'configuration', https: domainVerified },
+        });
+        return;
+      }
       if (request.operation === 'progress') {
         expect(request.payload.request_id).toBe(startedRequestId);
         await route.fulfill({
@@ -714,11 +725,16 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   );
   await page.getByRole('button', { name: 'Verificar y continuar' }).click();
   await expect(page.getByText(/Alta completada · intento 2/)).toBeVisible();
+  await page.getByText('Detalles técnicos', { exact: true }).click();
   await expect(page.getByText('EduardoCR90/burger-house-restaurant')).toBeVisible();
   await expect(page.getByRole('cell', { name: 'eduardocr90.github.io' })).toBeVisible();
+  await page
+    .getByRole('heading', { name: 'Conectar el dominio personalizado' })
+    .scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'test-results/alta-dominio-pendiente.png' });
   domainVerified = true;
   await page.clock.fastForward(8_100);
-  await expect(page.getByText('Dominio personalizado confirmado')).toBeVisible();
+  await expect(page.getByText('Dominio personalizado confirmado', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Abrir web pública' })).toHaveAttribute(
     'href',
     'https://www.burger-house.example/',
@@ -727,8 +743,10 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
     page.getByRole('heading', { name: 'Conectar el dominio personalizado' }),
   ).toHaveCount(0);
   await page.reload();
-  await expect(page.getByText('Dominio personalizado confirmado')).toBeVisible();
+  await expect(page.getByText('Dominio personalizado confirmado', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Ir a la gestión editorial' })).toBeVisible();
+  await page.getByRole('link', { name: 'Abrir web pública' }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'test-results/alta-verificada.png' });
 });
 
 test('el propietario navega con teclado y abre la configuración editorial a 320 px', async ({
@@ -952,4 +970,43 @@ test('el propietario configura y publica sus propios datos legales con el módul
   page.on('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: /^Publicar cambios/ }).click();
   await expect.poll(() => published).toBe(true);
+});
+
+test('guarda una página incompleta, conserva la edición al abrir la guía y enfoca la validación al publicar', async ({
+  page,
+}) => {
+  await mockedWorkspace(page, true);
+  const errors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  await page.setViewportSize({ width: 768, height: 960 });
+  await page.goto('/content/page/page1');
+  await page.getByText('Biblioteca de componentes', { exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Añadir Imagen y texto' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/biblioteca-componentes.png', fullPage: true });
+  await page.getByRole('searchbox', { name: 'Buscar componentes' }).fill('Imagen y texto');
+  await page.getByRole('button', { name: 'Añadir Imagen y texto' }).click();
+  const panel = page.locator('.block-panel').last();
+  await panel.getByRole('button', { name: 'Ver documentación de Imagen y texto' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).not.toBeVisible();
+  await expect(panel).toBeVisible();
+  await panel.locator('summary').click();
+  await page.getByRole('button', { name: 'Guardar borrador', exact: true }).click();
+  await expect(page.getByText('Borrador guardado. Todavía no se ha publicado.')).toBeVisible();
+  await page.screenshot({ path: 'test-results/borrador-contextual.png', fullPage: true });
+  await page.reload();
+  await expect(panel).toBeVisible();
+  if ((await panel.getAttribute('open')) !== null) await panel.locator('summary').click();
+  await page.getByRole('button', { name: /^Publicar cambios/ }).click();
+  await expect(panel).toHaveAttribute('open', '');
+  await expect(panel.getByText('Completa este campo antes de publicar.').first()).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Revisa los campos indicados');
+  expect(errors.filter((line) => line.includes('invalid form control'))).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true,
+  );
 });

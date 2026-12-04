@@ -1,0 +1,68 @@
+import { createContext, useContext, useId, type ReactNode } from 'react';
+import { ZodError } from 'zod';
+
+type Path = readonly (string | number)[];
+export type FieldIssue = { path: Path; message: string };
+
+export const EditorialIssues = createContext<readonly FieldIssue[]>([]);
+
+export function fieldIssues(error: unknown): FieldIssue[] {
+  return error instanceof ZodError
+    ? error.issues.map(({ path, code, message }) => ({
+        path: path.filter((part): part is string | number => typeof part !== 'symbol'),
+        message:
+          code === 'too_small' || (code === 'invalid_type' && /undefined/.test(message))
+            ? 'Completa este campo antes de publicar.'
+            : /^[A-Z].*(invalid|expected|format)/i.test(message)
+              ? 'Revisa el valor de este campo.'
+              : message,
+      }))
+    : [];
+}
+
+export function EditorialField({
+  path,
+  nested,
+  children,
+}: {
+  path: Path;
+  nested?: boolean;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const issues = useContext(EditorialIssues).filter(
+    (issue) =>
+      (nested || issue.path.length === path.length) &&
+      path.every((part, index) => part === issue.path[index]),
+  );
+  return (
+    <div
+      data-editorial-error={issues.length ? '' : undefined}
+      aria-describedby={issues.length ? id : undefined}
+    >
+      {children}
+      {issues.length > 0 && (
+        <p className="editorial-field-error" id={id}>
+          {issues[0].message}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function revealFirstEditorialError() {
+  requestAnimationFrame(() => {
+    const field = document.querySelector<HTMLElement>('[data-editorial-error]');
+    if (!field) return;
+    let parent = field.parentElement;
+    while (parent) {
+      if (parent instanceof HTMLDetailsElement) parent.open = true;
+      parent = parent.parentElement;
+    }
+    const input = field.querySelector<HTMLElement>(
+      'input:not([type=hidden]),textarea,select,button',
+    );
+    if (input) input.focus({ preventScroll: true });
+    field.scrollIntoView({ block: 'nearest' });
+  });
+}

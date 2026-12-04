@@ -48,3 +48,11 @@ Guardar correctamente limpia la advertencia; volver a los valores originales tam
 3. Cambiar un texto sin guardar e intentar cambiar de sección o restaurante. Cancelar conserva el editor y la selección; guardar permite navegar sin una advertencia falsa.
 
 No hay configuración manual nueva en Supabase, Sanity o GitHub. El frontend se publica por la integración Vercel existente al integrar main y las funciones mediante el workflow manual autorizado. No ejecutar bootstrap ni herramientas de staging.
+
+## Borradores y biblioteca visual
+
+El editor valida el formato y la seguridad al guardar un borrador incompleto. Publicar comprueba los datos obligatorios dentro de cada bloque visible. Un bloque desactivado conserva sus campos para más adelante. Los intentos fallidos mantienen la edición y abren el acordeón del primer campo que requiere atención.
+
+El catálogo `src/features/content/componentCatalog.ts` cubre los tipos de `blockNames` y reutiliza `blockFields` y el contrato visual. Al incorporar un bloque, registra su nombre, uso, recomendaciones y variantes en ese catálogo. Mantén los campos en la definición existente del editor y su validación compartida.
+
+Para regenerar miniaturas, instala las dependencias del dashboard y del checkout del template vigente, y ejecuta `node scripts/capture-components.mjs RUTA_TEMPLATE FOTO_DE_ENSAYO.webp` con Chromium e ImageMagick. El script compila el renderer real con contenido sintético, captura únicamente los bloques y optimiza a WebP las variantes de escritorio y móvil. Usa fotografías propias o de ensayo autorizadas.

@@ -1,21 +1,10 @@
 import { variantsForBlock, optionLabels } from '../../../shared/visual';
 import { designBlockFields } from '../../../shared/editorial-permissions';
-import { useState } from 'react';
 import { blockNames, type JsonRecord } from '../../../shared/content';
 import { FormFields, move, type ReferenceOptions, asRecord } from './Fields';
 import { blockFields } from './fields';
-const blockLabels: Record<string, string> = {
-  hero: 'Hero / Presentación',
-  richText: 'Texto enriquecido',
-  imageText: 'Imagen y texto',
-  galleryBlock: 'Galería',
-  menuSection: 'Carta y platos',
-  cards: 'Tarjetas editoriales',
-  cta: 'Llamada a la acción',
-  faq: 'Preguntas frecuentes',
-  divider: 'Separador',
-  notice: 'Aviso',
-};
+import { componentCatalog } from './componentCatalog';
+import { ComponentGuideButton, ComponentLibrary } from './ComponentLibrary';
 export function BlockEditor({
   value,
   onChange,
@@ -31,7 +20,6 @@ export function BlockEditor({
   onChange: (blocks: JsonRecord[]) => void;
   options: ReferenceOptions;
 }) {
-  const [type, setType] = useState<(typeof blockNames)[number]>('hero');
   const blocks = Array.isArray(value) ? value.map(asRecord) : [];
   return (
     <section className="block-editor">
@@ -46,10 +34,11 @@ export function BlockEditor({
         return (
           <details className="block-panel" key={String(block._key)} open>
             <summary>
-              {i + 1}. {String(block.title || blockLabels[name] || name)}{' '}
+              {i + 1}. {String(block.title || componentCatalog[name]?.label || name)}{' '}
               {block.enabled === false && '· Oculto'}
             </summary>
             <div className="array-tools">
+              {componentCatalog[name] && <ComponentGuideButton type={name} />}
               {visualEnabled && (
                 <button
                   type="button"
@@ -96,6 +85,7 @@ export function BlockEditor({
             </div>
             {blockFields[name] ? (
               <FormFields
+                path={['blocks', i]}
                 definitions={[
                   ...blockFields[name].filter(
                     (field) =>
@@ -135,43 +125,28 @@ export function BlockEditor({
         );
       })}
       {manageDesign && (
-        <div className="add-block">
-          <label>
-            Tipo de bloque
-            <select value={type} onChange={(e) => setType(e.target.value as typeof type)}>
-              {blockNames.map((name) => (
-                <option key={name} value={name}>
-                  {blockLabels[name]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            onClick={() => {
-              if (
-                historical &&
-                !blocks.length &&
-                !window.confirm(
-                  'Añadir bloques sustituye la composición predefinida al publicar, sin borrar sus campos originales. ¿Continuar?',
-                )
+        <ComponentLibrary
+          add={(type) => {
+            if (
+              historical &&
+              !blocks.length &&
+              !window.confirm(
+                'Añadir bloques sustituye la composición predefinida al publicar. ¿Continuar?',
               )
-                return;
-              onChange([
-                ...blocks,
-                {
-                  _key: crypto.randomUUID(),
-                  _type: type,
-                  ...(visualEnabled ? { enabled: true } : { variant: 'editorial' }),
-                  alignment: 'left',
-                  ...(type === 'divider' ? { spacing: 'medium', line: true } : {}),
-                },
-              ]);
-            }}
-          >
-            Añadir bloque
-          </button>
-        </div>
+            )
+              return;
+            onChange([
+              ...blocks,
+              {
+                _key: crypto.randomUUID(),
+                _type: type,
+                ...(visualEnabled ? { enabled: true } : { variant: 'editorial' }),
+                alignment: 'left',
+                ...(type === 'divider' ? { spacing: 'medium', line: true } : {}),
+              },
+            ]);
+          }}
+        />
       )}
     </section>
   );

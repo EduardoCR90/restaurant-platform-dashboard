@@ -19,6 +19,8 @@ import {
   restaurantProvisioningJob,
   restaurantProvisioningList,
   provisioningProgress,
+  domainCheckSchema,
+  provisioningPreflight,
   restaurantProvisioningRequest,
   type RestaurantProvisioningRequest,
 } from '../../shared/restaurant-provisioning';
@@ -237,6 +239,24 @@ export async function provisionRestaurant(input: RestaurantProvisioningRequest) 
   return parsed.operation === 'list'
     ? restaurantProvisioningList.parse(result)
     : restaurantProvisioningJob.parse(result);
+}
+
+export async function verifyProvisioningDomain(requestId: string) {
+  return domainCheckSchema.parse(
+    await invoke('restaurant-provisioning', {
+      operation: 'domain_check',
+      payload: { request_id: requestId },
+    }),
+  );
+}
+
+export async function checkProvisioningConflicts(slug: string, hostname?: string) {
+  return provisioningPreflight.parse(
+    await invoke('restaurant-provisioning', {
+      operation: 'preflight',
+      payload: { slug, hostname },
+    }),
+  );
 }
 
 export async function loadProvisioningProgress(requestId: string) {

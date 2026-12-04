@@ -183,12 +183,12 @@ export const blockFields: Record<Block['_type'], Field[]> = {
   hero: [title, { name: 'subtitle', label: 'Subtítulo', type: 'text' }, picture, cta],
   richText: [
     { ...title, required: false },
-    { name: 'body', label: 'Texto enriquecido', type: 'richtext' },
+    { name: 'body', label: 'Texto enriquecido', type: 'richtext', required: true },
     { name: 'width', label: 'Anchura', type: 'select', options: ['reading', 'wide'] },
   ],
   imageText: [
-    title,
-    picture,
+    { ...title, required: false },
+    { ...picture, required: true },
     { name: 'body', label: 'Texto', type: 'textarea', required: true },
     {
       name: 'position',
@@ -199,17 +199,18 @@ export const blockFields: Record<Block['_type'], Field[]> = {
     cta,
   ],
   galleryBlock: [
-    title,
+    { ...title, required: false },
     {
       name: 'images',
       label: 'Imágenes',
+      required: true,
       type: 'array',
       initial: { _type: 'editorialImage', alt: '' },
       fields: [{ name: 'self', label: 'Imagen', type: 'image', required: true }],
     },
   ],
   menuSection: [
-    title,
+    { ...title, required: false },
     { name: 'featuredOnly', label: 'Solo platos destacados disponibles', type: 'boolean' },
     {
       name: 'categories',
@@ -220,10 +221,11 @@ export const blockFields: Record<Block['_type'], Field[]> = {
     { name: 'dishes', label: 'Platos (vacío: todos)', type: 'references', target: 'dish' },
   ],
   cards: [
-    title,
+    { ...title, required: false },
     {
       name: 'items',
       label: 'Tarjetas',
+      required: true,
       type: 'array',
       initial: { _type: 'editorialCard', title: '', description: '' },
       fields: [
@@ -234,12 +236,18 @@ export const blockFields: Record<Block['_type'], Field[]> = {
       ],
     },
   ],
-  cta: [title, { name: 'description', label: 'Descripción', type: 'textarea' }, cta, picture],
-  faq: [
+  cta: [
     title,
+    { name: 'description', label: 'Descripción', type: 'textarea' },
+    { ...cta, required: true },
+    picture,
+  ],
+  faq: [
+    { ...title, required: false },
     {
       name: 'items',
       label: 'Preguntas',
+      required: true,
       type: 'array',
       initial: { _type: 'questionAnswer', question: '', answer: '' },
       fields: [

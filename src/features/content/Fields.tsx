@@ -1,3 +1,4 @@
+import { EditorialField } from './EditorialValidation';
 import { ThemeEditor } from './ThemeEditor';
 import { useUnsavedChanges } from '../../app/UnsavedChanges';
 import { useId, useState, useRef, useEffect } from 'react';
@@ -27,7 +28,9 @@ export function FormFields({
   value,
   onChange,
   options,
+  path = [],
 }: {
+  path?: (string | number)[];
   definitions: Field[];
   value: JsonRecord;
   onChange: (value: JsonRecord) => void;
@@ -36,15 +39,21 @@ export function FormFields({
   return (
     <>
       {definitions.map((field) => (
-        <FieldInput
+        <EditorialField
           key={field.name}
-          field={field}
-          value={field.name === 'self' ? value : value[field.name]}
-          onChange={(next) =>
-            onChange(field.name === 'self' ? asRecord(next) : { ...value, [field.name]: next })
-          }
-          options={options}
-        />
+          path={field.name === 'self' ? path : [...path, field.name]}
+          nested={!['object', 'array'].includes(field.type)}
+        >
+          <FieldInput
+            path={field.name === 'self' ? path : [...path, field.name]}
+            field={field}
+            value={field.name === 'self' ? value : value[field.name]}
+            onChange={(next) =>
+              onChange(field.name === 'self' ? asRecord(next) : { ...value, [field.name]: next })
+            }
+            options={options}
+          />
+        </EditorialField>
       ))}
     </>
   );
@@ -315,7 +324,9 @@ function FieldInput({
   value,
   onChange,
   options,
+  path,
 }: {
+  path: (string | number)[];
   field: Field;
   value: unknown;
   onChange: (value: unknown) => void;
@@ -337,6 +348,7 @@ function FieldInput({
           </>
         )}
         <FormFields
+          path={path}
           definitions={field.fields || []}
           value={data}
           onChange={onChange}
@@ -426,6 +438,7 @@ function FieldInput({
               </button>
             </div>
             <FormFields
+              path={[...path, i]}
               definitions={field.fields || []}
               value={item}
               onChange={(next) => onChange(items.map((old, n) => (n === i ? next : old)))}
@@ -482,7 +495,7 @@ function FieldInput({
         {field.label}
         <select
           value={String(data._ref || '')}
-          required={field.required}
+          aria-required={field.required || undefined}
           onChange={(e) => onChange({ _type: 'reference', _ref: e.target.value })}
         >
           <option value="">Selecciona una categoría</option>
@@ -533,7 +546,7 @@ function FieldInput({
       {field.type === 'textarea' || field.type === 'strings' ? (
         <textarea
           id={id}
-          required={field.required}
+          aria-required={field.required || undefined}
           rows={field.type === 'strings' ? 3 : 4}
           value={
             field.type === 'strings'
@@ -549,7 +562,7 @@ function FieldInput({
       ) : (
         <input
           id={id}
-          required={field.required}
+          aria-required={field.required || undefined}
           type={field.type === 'number' ? 'number' : 'text'}
           min={field.type === 'number' ? 0 : undefined}
           step={field.name === 'price' ? '0.01' : field.type === 'number' ? '1' : undefined}

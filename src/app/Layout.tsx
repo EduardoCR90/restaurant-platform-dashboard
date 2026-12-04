@@ -15,6 +15,9 @@ export function Layout() {
     ['/', 'Vista general'],
     ['/content/page', 'Contenido'],
     ['/content/category', 'Carta'],
+    ...(workspace.contentAllowed
+      ? [['/documentacion-componentes', 'Documentación de componentes']]
+      : []),
     ['/content/legal/restaurant-legal', 'Legal y privacidad'],
     ['/modules', 'Módulos'],
     ['/settings', 'Configuración'],
