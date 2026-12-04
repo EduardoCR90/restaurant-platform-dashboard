@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   restaurantProvisioningJob,
   restaurantProvisioningList,
+  provisioningProgress,
   restaurantProvisioningRequest,
   type RestaurantProvisioningErrorCode,
   type RestaurantProvisioningStage,
@@ -181,6 +182,16 @@ Deno.serve(
       });
       if (error || !data) databaseFailure();
       return restaurantProvisioningList.parse(data);
+    }
+
+    if (input.operation === 'progress') {
+      const { data, error } = await admin.rpc('admin_restaurant_progress', {
+        actor: user.id,
+        request: input.payload.request_id,
+      });
+      if (error) databaseFailure();
+      if (!data) throw new HttpError(404, 'No se encontró el alta');
+      return provisioningProgress.parse(data);
     }
 
     const payload: Record<string, unknown> = { request_id: input.payload.request_id };

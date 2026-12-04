@@ -18,6 +18,7 @@ import {
   domainInstructions,
   restaurantProvisioningJob,
   restaurantProvisioningList,
+  provisioningProgress,
   restaurantProvisioningRequest,
   type RestaurantProvisioningRequest,
 } from '../../shared/restaurant-provisioning';
@@ -236,6 +237,15 @@ export async function provisionRestaurant(input: RestaurantProvisioningRequest) 
   return parsed.operation === 'list'
     ? restaurantProvisioningList.parse(result)
     : restaurantProvisioningJob.parse(result);
+}
+
+export async function loadProvisioningProgress(requestId: string) {
+  return provisioningProgress.parse(
+    await invoke('restaurant-provisioning', {
+      operation: 'progress',
+      payload: { request_id: z.uuid().parse(requestId) },
+    }),
+  );
 }
 
 export async function loadTemplateCatalog() {

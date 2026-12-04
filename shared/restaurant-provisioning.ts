@@ -47,7 +47,7 @@ export const restaurantProvisioningRequest = z.discriminatedUnion('operation', [
     .strict(),
   z
     .object({
-      operation: z.enum(['retry', 'status', 'verify_sanity_admin']),
+      operation: z.enum(['retry', 'status', 'verify_sanity_admin', 'progress']),
       payload: z.object({ request_id: z.uuid() }).strict(),
     })
     .strict(),
@@ -128,6 +128,23 @@ export const restaurantProvisioningJob = z
     updated_at: z.string(),
   })
   .strict();
+
+export const provisioningProgress = z.object({
+  job: restaurantProvisioningJob,
+  events: z
+    .array(
+      z.object({
+        source: z.enum(['restaurant', 'sanity', 'astro', 'domain']),
+        stage: z.string().max(80),
+        status: z.string().max(40),
+        attempt: z.number().int().positive(),
+        error_code: z.string().max(80).nullable(),
+        occurred_at: z.iso.datetime({ offset: true }),
+      }),
+    )
+    .max(60),
+});
+export type ProvisioningProgress = z.infer<typeof provisioningProgress>;
 
 export const restaurantProvisioningList = z.array(restaurantProvisioningJob);
 export type RestaurantProvisioningRequest = z.infer<typeof restaurantProvisioningRequest>;

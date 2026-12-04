@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { templateReleaseSchema } from './platform-contract.ts';
+import { hostnameSchema, templateReleaseSchema } from './platform-contract.ts';
 export const publicationState = z.enum([
   'publishing_sanity',
   'awaiting_deployment',
@@ -61,6 +61,17 @@ export const deploymentReportSchema = z
     action: z.literal('deployment_report'),
     template: templateReleaseSchema.optional(),
     phase: z.enum(['building', 'ready', 'succeeded', 'failed']),
+    siteUrl: z
+      .url()
+      .max(270)
+      .refine((value) => {
+        if (!URL.canParse(value)) return false;
+        const url = new URL(value);
+        return (
+          value === `https://${url.hostname}/` && hostnameSchema.safeParse(url.hostname).success
+        );
+      })
+      .optional(),
     fingerprints: z
       .array(z.string().regex(/^[a-f0-9]{64}$/))
       .max(10000)

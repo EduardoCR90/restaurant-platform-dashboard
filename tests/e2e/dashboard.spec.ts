@@ -558,6 +558,8 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   );
   let startedRequestId = '';
   let startedModules: unknown[] = [];
+  let resumed = false;
+  let domainVerified = false;
   const aggregate = (state: 'awaiting' | 'succeeded') => ({
     request_id: startedRequestId,
     name: 'Burger House',
@@ -576,7 +578,11 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
     client_user_id: state === 'succeeded' ? '00000000-0000-4000-8000-000000000406' : null,
     repository: state === 'succeeded' ? 'EduardoCR90/burger-house-restaurant' : null,
     site_url:
-      state === 'succeeded' ? 'https://eduardocr90.github.io/burger-house-restaurant/' : null,
+      state === 'succeeded'
+        ? domainVerified
+          ? 'https://www.burger-house.example/'
+          : 'https://eduardocr90.github.io/burger-house-restaurant/'
+        : null,
     status: state,
     stage: state === 'succeeded' ? 'completed' : 'sanity',
     attempt_count: state === 'succeeded' ? 2 : 1,
@@ -610,7 +616,7 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
             hostname: 'www.burger-house.example',
             mode: 'subdomain',
             target: 'eduardocr90.github.io',
-            status: 'dns_pending',
+            status: domainVerified ? 'verified' : 'dns_pending',
             records: [
               {
                 type: 'CNAME',
@@ -628,10 +634,41 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
     async (route) => {
       const request = route.request().postDataJSON();
       if (request.operation === 'list') {
-        await route.fulfill({ json: [] });
+        await route.fulfill({
+          json: startedRequestId ? [aggregate(resumed ? 'succeeded' : 'awaiting')] : [],
+        });
+        return;
+      }
+      if (request.operation === 'progress') {
+        expect(request.payload.request_id).toBe(startedRequestId);
+        await route.fulfill({
+          json: {
+            job: aggregate(resumed ? 'succeeded' : 'awaiting'),
+            events: [
+              domainVerified
+                ? {
+                    source: 'domain',
+                    stage: 'domain_verified',
+                    status: 'succeeded',
+                    attempt: 1,
+                    error_code: null,
+                    occurred_at: '2026-11-01T00:01:02Z',
+                  }
+                : {
+                    source: 'sanity',
+                    stage: 'awaiting_sanity_admin',
+                    status: 'awaiting',
+                    attempt: 1,
+                    error_code: null,
+                    occurred_at: '2026-11-01T00:00:02Z',
+                  },
+            ],
+          },
+        });
         return;
       }
       if (request.operation === 'verify_sanity_admin') {
+        resumed = true;
         expect(request).toEqual({
           operation: 'verify_sanity_admin',
           payload: { request_id: startedRequestId },
@@ -659,6 +696,7 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
       await route.fulfill({ json: aggregate('awaiting') });
     },
   );
+  await page.clock.install();
   await page.goto('/administration');
   const provisioning = page.getByRole('region', { name: 'Crear un restaurante' });
   await provisioning.getByLabel('Nombre').fill('Burger House');
@@ -669,14 +707,28 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   await provisioning.getByRole('button', { name: 'Preparar restaurante completo' }).click();
   await expect(page.getByText('Acción manual pendiente')).toBeVisible();
   await expect(page.getByText('lvtvr3ef')).toBeVisible();
+  await expect(page.getByText('Falta asignar el administrador en Sanity')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Abrir proyecto en Sanity Manage' })).toHaveAttribute(
     'href',
     'https://www.sanity.io/manage/project/lvtvr3ef',
   );
   await page.getByRole('button', { name: 'Verificar y continuar' }).click();
-  await expect(page.getByText('Alta completada', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Alta completada · intento 2/)).toBeVisible();
   await expect(page.getByText('EduardoCR90/burger-house-restaurant')).toBeVisible();
   await expect(page.getByRole('cell', { name: 'eduardocr90.github.io' })).toBeVisible();
+  domainVerified = true;
+  await page.clock.fastForward(8_100);
+  await expect(page.getByText('Dominio personalizado confirmado')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Abrir web pública' })).toHaveAttribute(
+    'href',
+    'https://www.burger-house.example/',
+  );
+  await expect(
+    page.getByRole('heading', { name: 'Conectar el dominio personalizado' }),
+  ).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText('Dominio personalizado confirmado')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Ir a la gestión editorial' })).toBeVisible();
 });
 
 test('el propietario navega con teclado y abre la configuración editorial a 320 px', async ({

@@ -41,6 +41,7 @@ beforeAll(async () => {
     '20261201141022_provisioning_stability.sql',
     '20261201145227_restaurant_removal.sql',
     '20261202105452_lifecycle_recreation.sql',
+    '20261204194132_provisioning_progress_and_domain.sql',
   ])
     await db.exec(await readFile(`supabase/migrations/${migration}`, 'utf8'));
   await db.exec(`insert into auth.users values('${admin}','admin@example.com'),('${client}','client@example.com'),('${outsider}','other@example.com');
@@ -317,6 +318,61 @@ describe('complete provisioning persistence and tenant isolation', () => {
         db.query('select public.admin_list_restaurant_provisioning($1,$2)', [client, 20]),
       ),
     ).rejects.toThrow(/permission denied/);
+  });
+  it('records persisted parent and child events and keeps the console admin-only', async () => {
+    const query = 'select public.admin_restaurant_progress($1,$2) as result';
+    await expect(asUser(client, () => db.query(query, [admin, request]))).rejects.toThrow(
+      /permission denied/,
+    );
+    await expect(db.query(query, [outsider, request])).rejects.toThrow(/Forbidden/);
+    const result = await db.query(query, [admin, request]);
+    expect(result.rows).toMatchObject([
+      {
+        result: {
+          job: { stage: 'completed' },
+          events: expect.arrayContaining([
+            expect.objectContaining({ source: 'restaurant', stage: 'sanity' }),
+            expect.objectContaining({ source: 'sanity', stage: 'completed' }),
+            expect.objectContaining({ source: 'astro', stage: 'completed' }),
+          ]),
+        },
+      },
+    ]);
+  });
+
+  it('activates only the exact domain after its latest successful run and guards the original provisioning URL', async () => {
+    const query = 'select public.report_verified_pages_domain($1,$2,$3,$4,$5) as verified';
+    const sha = '2'.repeat(40);
+    const domain = 'https://www.burger-house.example/';
+    const old = 'https://testowner.github.io/burger-house-restaurant/';
+    const attempt = (site: string, run = '101') => db.query(query, [deployment, run, 1, sha, site]);
+    await expect(attempt(domain)).resolves.toMatchObject({ rows: [{ verified: false }] });
+    for (const run of ['100', '101'])
+      await db.query('select public.report_website_deployment($1,$2,$3,$4,$5,$6)', [
+        deployment,
+        run,
+        1,
+        sha,
+        'succeeded',
+        [],
+      ]);
+    await expect(attempt(domain, '100')).resolves.toMatchObject({ rows: [{ verified: false }] });
+    await expect(attempt('https://another-restaurant.example/')).resolves.toMatchObject({
+      rows: [{ verified: false }],
+    });
+    await expect(asUser(client, () => attempt(domain))).rejects.toThrow(/permission denied/);
+    for (let i = 0; i < 2; i++)
+      await expect(attempt(domain)).resolves.toMatchObject({ rows: [{ verified: true }] });
+    const data = await db.query(
+      'select j.site_url,a.site_url as original_url,d.status from public.restaurant_provisioning_jobs j join public.astro_provisioning_jobs a on a.request_id=j.astro_request_id join public.restaurant_domains d on d.restaurant_id=j.restaurant_id where j.request_id=$1',
+      [request],
+    );
+    expect(data.rows).toEqual([{ site_url: domain, original_url: old, status: 'verified' }]);
+    const events = await db.query(
+      'select stage from app_private.provisioning_events where request_id=$1 and source=$2',
+      [request, 'domain'],
+    );
+    expect(events.rows).toEqual([{ stage: 'domain_verified' }]);
   });
 });
 

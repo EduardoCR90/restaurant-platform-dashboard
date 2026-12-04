@@ -82,7 +82,7 @@ export async function configureTemplateGovernance(operation, api) {
   const lifecycleRecreationReady = astroSanityContract[0].lifecycle_recreation;
   assert.equal(typeof lifecycleRecreationReady, 'boolean');
   const legalQuery =
-    "select to_regprocedure('public.authorize_legal(uuid)') is not null as legal_rpc, exists(select 1 from pg_policies where schemaname='public' and tablename='publication_operations' and policyname='tenant_legal_publications') as legal_rls";
+    "select to_regprocedure('public.authorize_legal(uuid)') is not null as legal_rpc, exists(select 1 from pg_policies where schemaname='public' and tablename='publication_operations' and policyname='tenant_legal_publications') as legal_rls, to_regclass('app_private.provisioning_events') is not null as progress_events, to_regprocedure('public.admin_restaurant_progress(uuid,uuid)') is not null as progress_rpc, to_regprocedure('public.report_verified_pages_domain(uuid,text,integer,text,text)') is not null as domain_rpc";
   const inspectLegal = async () =>
     (
       await api('database/query', {
@@ -93,6 +93,11 @@ export async function configureTemplateGovernance(operation, api) {
   const legal = await inspectLegal();
   assert.equal(typeof legal?.legal_rpc, 'boolean');
   assert.equal(legal.legal_rpc, legal.legal_rls, 'Partial legal schema; stop for review');
+  const progress = [legal.progress_events, legal.progress_rpc, legal.domain_rpc];
+  assert.ok(
+    progress.every((v) => v === true) || progress.every((v) => v === false),
+    'Partial provisioning progress schema',
+  );
   if (operation === 'inspect')
     return {
       status: 'inspected-read-only',
@@ -106,6 +111,7 @@ export async function configureTemplateGovernance(operation, api) {
       restaurantRemovalReady,
       lifecycleRecreationReady,
       legalReady: legal.legal_rpc,
+      progressReady: progress.every(Boolean),
     };
   const catalog = JSON.parse(
     await readFile(new URL('../ops/template-releases.json', import.meta.url), 'utf8'),
@@ -244,7 +250,24 @@ export async function configureTemplateGovernance(operation, api) {
         ),
       },
     });
-    assert.deepEqual(await inspectLegal(), { legal_rpc: true, legal_rls: true });
+    const ready = await inspectLegal();
+    assert.ok(ready.legal_rpc && ready.legal_rls);
+  }
+  if (!progress.every(Boolean)) {
+    await api('database/query', {
+      method: 'POST',
+      body: {
+        query: await readFile(
+          new URL(
+            '../supabase/migrations/20261204194132_provisioning_progress_and_domain.sql',
+            import.meta.url,
+          ),
+          'utf8',
+        ),
+      },
+    });
+    const ready = await inspectLegal();
+    assert.ok(ready.progress_events && ready.progress_rpc && ready.domain_rpc);
   }
   // Catalog is reviewed code, not HTTP input. Refuse conflicting immutable releases.
   const rows = catalog

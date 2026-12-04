@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { Feedback, Loading } from '../../components/Feedback';
-import { loadTemplateCatalog, provisionRestaurant, type ApiError } from '../../services/platform';
+import {
+  loadTemplateCatalog,
+  loadProvisioningProgress,
+  provisionRestaurant,
+  type ApiError,
+} from '../../services/platform';
 import {
   restaurantProvisioningRequest,
   type RestaurantProvisioningJob,
+  type ProvisioningProgress,
 } from '../../../shared/restaurant-provisioning';
 import { moduleNames, type TemplateRelease } from '../../../shared/platform-contract';
 import { modules as moduleCatalog } from '../../../shared/access';
@@ -44,11 +51,37 @@ const errorDetails: Record<string, string> = {
   manifest: 'La evidencia del build no coincide con esta solicitud.',
 };
 
+const checkpoints: Record<string, string> = {
+  ...stageLabels,
+  queued: 'Solicitud en cola',
+  'sanity:completed': 'Base editorial preparada',
+  project_creating: 'Creando proyecto Sanity',
+  awaiting_sanity_admin: 'Falta asignar el administrador en Sanity',
+  admin_verified: 'Administrador de Sanity verificado',
+  project_ready: 'Proyecto Sanity disponible',
+  dataset_ready: 'Dataset disponible',
+  credential_pending: 'Preparando el acceso editorial',
+  repository_created: 'Repositorio creado o recuperado',
+  initialization_dispatched: 'Inicialización enviada a GitHub',
+  source_ready: 'Código fuente verificado',
+  'astro:completed': 'Web publicada en GitHub Pages',
+  domain_verified: 'Dominio personalizado confirmado',
+};
+
 export function RestaurantProvisioningPanel() {
   const workspace = useRestaurant();
   const [releases, setReleases] = useState<TemplateRelease[]>([]);
   const [jobs, setJobs] = useState<RestaurantProvisioningJob[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(() => {
+    try {
+      return sessionStorage.getItem('platform-selected-provisioning');
+    } catch {
+      return null;
+    }
+  });
+  const [progress, setProgress] = useState<ProvisioningProgress | null>(null);
+  const [progressError, setProgressError] = useState(false);
+  const [progressRevision, setProgressRevision] = useState(0);
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [email, setEmail] = useState('');
@@ -76,7 +109,9 @@ export function RestaurantProvisioningPanel() {
     const result = await provisionRestaurant({ operation: 'list', payload: { limit: 20 } });
     if (!Array.isArray(result)) throw new Error('Respuesta de altas inválida');
     setJobs(result);
-    setSelected((value) => value || result[0]?.request_id || null);
+    setSelected((value) =>
+      result.some((job) => job.request_id === value) ? value : (result[0]?.request_id ?? null),
+    );
   }, []);
 
   useEffect(() => {
@@ -98,7 +133,10 @@ export function RestaurantProvisioningPanel() {
       try {
         const result = await provisionRestaurant({ operation, payload: { request_id: requestId } });
         if (Array.isArray(result)) throw new Error('Respuesta de alta inválida');
-        replaceJob(result);
+        setJobs((items) =>
+          items.map((job) => (job.request_id === result.request_id ? result : job)),
+        );
+        setProgressRevision((value) => value + 1);
         if (result.status === 'succeeded') await workspace.reload();
       } catch (caught) {
         setError(
@@ -108,20 +146,64 @@ export function RestaurantProvisioningPanel() {
         setBusy(false);
       }
     },
-    [replaceJob, workspace],
+    [workspace],
   );
 
+  const currentId = current?.request_id;
+  const needsAutomaticContinuation =
+    !!current &&
+    (current.status === 'running' || current.status === 'awaiting') &&
+    current.sanity?.stage !== 'awaiting_sanity_admin';
   useEffect(() => {
-    if (
-      !current ||
-      !['running', 'awaiting'].includes(current.status) ||
-      current.sanity?.stage === 'awaiting_sanity_admin' ||
-      busy
-    )
-      return;
-    const timer = window.setTimeout(() => void run('status', current.request_id), 8_000);
+    if (!currentId || !needsAutomaticContinuation || busy) return;
+    const timer = window.setTimeout(() => void run('status', currentId), 8_000);
     return () => window.clearTimeout(timer);
-  }, [busy, current, run]);
+  }, [busy, currentId, needsAutomaticContinuation, run]);
+
+  useEffect(() => {
+    if (!currentId) return;
+    try {
+      sessionStorage.setItem('platform-selected-provisioning', currentId);
+    } catch {
+      /* Optional preference */
+    }
+    let stopped = false;
+    let timer: number | undefined;
+    async function read() {
+      if (document.visibilityState === 'hidden') {
+        timer = window.setTimeout(() => void read(), 12_000);
+        return;
+      }
+      try {
+        const result = await loadProvisioningProgress(currentId!);
+        if (stopped) return;
+        setProgress(result);
+        setProgressError(false);
+        setJobs((items) =>
+          items.map((job) =>
+            job.request_id === currentId &&
+            Date.parse(result.job.updated_at) >= Date.parse(job.updated_at)
+              ? result.job
+              : job,
+          ),
+        );
+        if (
+          ['running', 'awaiting'].includes(result.job.status) ||
+          result.job.dns?.status === 'dns_pending'
+        )
+          timer = window.setTimeout(() => void read(), 8_000);
+      } catch {
+        if (stopped) return;
+        setProgressError(true);
+        timer = window.setTimeout(() => void read(), 20_000);
+      }
+    }
+    void read();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [currentId, progressRevision]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -309,13 +391,47 @@ export function RestaurantProvisioningPanel() {
               <p>
                 {stageLabels[current.stage]} · intento {current.attempt_count}
               </p>
-              <ol className="stage-list">
-                {(Object.keys(stageLabels) as (keyof typeof stageLabels)[]).map((stage) => (
-                  <li key={stage} className={stage === current.stage ? 'current' : ''}>
-                    {stageLabels[stage]}
-                  </li>
-                ))}
-              </ol>
+              <section className="provisioning-console" aria-label="Actividad del alta">
+                <h4>Actividad del alta</h4>
+                {progressError && (
+                  <p role="status">
+                    No se pudo actualizar la actividad. Se conserva el último estado recibido.
+                  </p>
+                )}
+                {progress?.job.request_id === current.request_id ? (
+                  progress.events.length > 0 ? (
+                    <ol className="stage-list" aria-label="Últimos eventos">
+                      {progress.events.map((event, index) => (
+                        <li key={`${event.occurred_at}-${event.source}-${index}`}>
+                          <time dateTime={event.occurred_at}>
+                            {new Date(event.occurred_at).toLocaleString('es-ES')}
+                          </time>
+                          <strong>
+                            {checkpoints[`${event.source}:${event.stage}`] ??
+                              checkpoints[event.stage] ??
+                              event.stage}
+                          </strong>
+                          <span>
+                            {statusLabels[event.status as keyof typeof statusLabels] ??
+                              event.status}{' '}
+                            · intento {event.attempt}
+                          </span>
+                          {event.error_code && (
+                            <span>
+                              {errorDetails[event.error_code] ??
+                                'Revisa esta etapa antes de continuar.'}
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <p>Aún no hay eventos registrados para esta alta.</p>
+                  )
+                ) : (
+                  !progressError && <p>Cargando actividad…</p>
+                )}
+              </section>
               {current.error_code &&
                 (() => {
                   const child =
@@ -366,22 +482,71 @@ export function RestaurantProvisioningPanel() {
                   )}
                 </div>
               )}
-              {current.site_url && (
-                <p>
-                  URL provisional:{' '}
-                  <a href={current.site_url} target="_blank" rel="noreferrer">
-                    {current.site_url}
-                  </a>
+              {current.status === 'succeeded' && (
+                <p role="status">
+                  {current.dns?.status === 'verified'
+                    ? 'Restaurante activo y web publicada en el dominio personalizado.'
+                    : current.dns
+                      ? 'Restaurante activo. Falta confirmar el dominio personalizado.'
+                      : 'Restaurante activo y web publicada.'}
                 </p>
               )}
+              {current.site_url && (
+                <p>
+                  <a href={current.site_url} target="_blank" rel="noreferrer">
+                    {current.dns?.status === 'verified' || !current.dns
+                      ? 'Abrir web pública'
+                      : 'Abrir URL provisional'}
+                  </a>
+                  {' · '}
+                  {current.site_url}
+                </p>
+              )}
+              {current.status === 'succeeded' &&
+                current.modules.some(
+                  (module) => module.key === 'content_management' && module.enabled,
+                ) &&
+                workspace.data?.restaurants.some(
+                  (restaurant) => restaurant.id === current.restaurant_id,
+                ) && (
+                  <Link to="/content/page" onClick={() => workspace.select(current.restaurant_id!)}>
+                    Ir a la gestión editorial
+                  </Link>
+                )}
               {current.repository && <p>Repositorio: {current.repository}</p>}
-              {current.dns && (
+              {current.dns?.status === 'dns_pending' && (
                 <div className="dns-instructions">
-                  <h4>Registros DNS pendientes</h4>
-                  <p>
-                    Configura estos registros en tu registrador. No cambies todavía la URL pública
-                    hasta verificar la propagación.
-                  </p>
+                  <h4>Conectar el dominio personalizado</h4>
+                  <ol>
+                    <li>
+                      Verifica la propiedad del dominio en la cuenta de GitHub con el TXT que GitHub
+                      indique.
+                    </li>
+                    <li>
+                      Añade los registros de la tabla en tu registrador y espera su propagación.
+                    </li>
+                    <li>
+                      En{' '}
+                      {current.repository ? (
+                        <a
+                          href={`https://github.com/${current.repository}/settings/pages`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Settings → Pages
+                        </a>
+                      ) : (
+                        'Settings → Pages'
+                      )}{' '}
+                      indica <strong>{current.dns.hostname}</strong> como dominio personalizado.
+                    </li>
+                    <li>Cuando GitHub apruebe el certificado, activa «Enforce HTTPS».</li>
+                    <li>
+                      En Actions, ejecuta «Deploy restaurant website» desde main. El dashboard
+                      confirmará el dominio tras el despliegue. Después abre la web y publica desde
+                      gestión editorial.
+                    </li>
+                  </ol>
                   <div className="table-scroll">
                     <table>
                       <thead>

@@ -35,7 +35,12 @@ const contentSchema = z
   })
   .passthrough();
 const pagesSchema = z
-  .object({ html_url: z.url(), build_type: z.literal('workflow') })
+  .object({
+    html_url: z.url(),
+    build_type: z.literal('workflow'),
+    cname: z.string().nullable().optional(),
+    https_certificate: z.object({ state: z.string() }).nullable().optional(),
+  })
   .passthrough();
 
 export type GithubRepository = {
@@ -143,7 +148,9 @@ export function githubManagement(
   configuration: ReturnType<typeof githubProvisioningConfiguration>,
   fetcher: typeof fetch = fetch,
   wait?: ProvisioningSleep,
-): GithubManagement {
+): GithubManagement & {
+  getPages(repository: string): Promise<z.infer<typeof pagesSchema> | null>;
+} {
   const callOnce = async (
     path: string,
     options: RequestInit = {},
@@ -207,6 +214,7 @@ export function githubManagement(
     return parsed.data;
   };
   return {
+    getPages: pages,
     owner: configuration.owner,
     visibility: configuration.visibility,
     templateRepository: configuration.templateRepository,
