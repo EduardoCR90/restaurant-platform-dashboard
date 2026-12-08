@@ -30,12 +30,14 @@ function canEditLegal(ctx: ReturnType<typeof useRestaurant>) {
 export function ContentGate({
   children,
   legal = false,
+  blog = false,
 }: {
   children: React.ReactNode;
   legal?: boolean;
+  blog?: boolean;
 }) {
   const ctx = useRestaurant();
-  return (legal ? canEditLegal(ctx) : ctx.contentAllowed) ? (
+  return (legal ? canEditLegal(ctx) : blog ? ctx.blogAllowed : ctx.contentAllowed) ? (
     <>{children}</>
   ) : (
     <section>
@@ -68,6 +70,7 @@ export function ContentList() {
   const kind = kindSchema.safeParse(raw);
   const loadedKind = kind.success ? kind.data : null;
   const ctx = useRestaurant();
+  const allowed = loadedKind === 'post' ? ctx.blogAllowed : ctx.contentAllowed;
   const [items, setItems] = useState<ContentItem[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -78,7 +81,7 @@ export function ContentList() {
     setLoading(true);
     setError('');
     setItems([]);
-    if (!loadedKind || !ctx.restaurant || !ctx.contentAllowed) {
+    if (!loadedKind || !ctx.restaurant || !allowed) {
       setLoading(false);
       return;
     }
@@ -96,20 +99,28 @@ export function ContentList() {
     return () => {
       active = false;
     };
-  }, [loadedKind, ctx.restaurant, ctx.contentAllowed, retry]);
+  }, [loadedKind, ctx.restaurant, allowed, retry]);
   if (!kind.success) return <p>Tipo de contenido no válido.</p>;
   const visibleItems = items.filter((item) =>
     item.title.toLowerCase().includes(search.trim().toLowerCase()),
   );
   return (
-    <ContentGate>
+    <ContentGate blog={loadedKind === 'post'}>
       <ContentNav />
       <p className="eyebrow">Edición y publicación</p>
       <div className="page-heading">
         <h1>{kindLabels[kind.data]}</h1>
         {!singletonIds[kind.data] && (
           <Link className="button primary" to={`/content/${kind.data}/new`}>
-            Crear {kind.data === 'page' ? 'página' : kind.data === 'dish' ? 'plato' : 'categoría'} ↗
+            Crear{' '}
+            {kind.data === 'page'
+              ? 'página'
+              : kind.data === 'dish'
+                ? 'plato'
+                : kind.data === 'post'
+                  ? 'entrada'
+                  : 'categoría'}{' '}
+            ↗
           </Link>
         )}
       </div>
@@ -174,7 +185,8 @@ export function ContentEditor() {
   const navigate = useNavigate();
   const location = useLocation();
   const createdDraftMessage = useRef(location.state?.savedDraft === true);
-  const allowed = kind === 'legal' ? !!canEditLegal(ctx) : ctx.contentAllowed;
+  const allowed =
+    kind === 'legal' ? !!canEditLegal(ctx) : kind === 'post' ? ctx.blogAllowed : ctx.contentAllowed;
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [document, setDocument] = useState<JsonRecord>({});
   const [options, setOptions] = useState<ReferenceOptions>({ category: [], dish: [] });
@@ -374,6 +386,38 @@ export function ContentEditor() {
       }
     }
   }
+  async function deletePost() {
+    if (
+      busy ||
+      !snapshot ||
+      !ctx.restaurant ||
+      !window.confirm('¿Eliminar esta entrada y su borrador? Esta operación es definitiva.')
+    )
+      return;
+    const finish = guard.beginOperation();
+    setBusy(true);
+    setError('');
+    setMessage('');
+    setActivity('Eliminando entrada…');
+    try {
+      await contentApi.deletePost({
+        action: 'delete_post',
+        kind: 'post',
+        restaurantId: ctx.restaurant.id,
+        id: snapshot.id,
+        draftRev: snapshot.draftRev,
+        publishedRev: snapshot.publishedRev,
+      });
+      setDirty(false);
+      finish();
+      navigate('/content/post');
+    } catch (error) {
+      showError(error, 'No se pudo eliminar la entrada.');
+    } finally {
+      finish();
+      if (mounted.current) setBusy(false);
+    }
+  }
   async function editorialAction(action: 'discard' | 'withdraw' | 'restore') {
     if (busy || !ctx.restaurant || !kind || !id) return;
     const text =
@@ -450,8 +494,15 @@ export function ContentEditor() {
     }
   }
   return (
-    <ContentGate legal={kind === 'legal'}>
+    <ContentGate legal={kind === 'legal'} blog={kind === 'post'}>
       {kind !== 'legal' && <ContentNav />}
+      {kind === 'settings' && document.isFictional === true && (
+        <p role="status">
+          Tu web contiene material de ejemplo y está fuera de indexación. Personaliza sus textos,
+          imágenes, carta, alérgenos y contacto antes de lanzarla. Revisa también la indexación de
+          cada página.
+        </p>
+      )}
       <p className="eyebrow">{kindLabels[kind]}</p>
       <div className="page-heading">
         <h1>
@@ -673,7 +724,22 @@ export function ContentEditor() {
                         Retirar de publicación
                       </button>
                     ))}
-                  <small>No se borra contenido publicado.</small>
+                  {kind === 'post' &&
+                    snapshot &&
+                    (snapshot.withdrawn || !snapshot.publishedRev) && (
+                      <button
+                        type="button"
+                        disabled={busy || dirty}
+                        onClick={() => void deletePost()}
+                      >
+                        Eliminar entrada
+                      </button>
+                    )}
+                  <small>
+                    {kind === 'post'
+                      ? 'Retira una entrada visible antes de eliminarla.'
+                      : 'Las páginas publicadas se pueden retirar.'}
+                  </small>
                 </div>
                 <ActionFeedback activity={busy ? activity : ''} error={error} message={message} />
                 {ctx.restaurant && id !== 'new' && (

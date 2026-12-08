@@ -50,6 +50,7 @@ const legalReady = {
   progress_events: true,
   progress_rpc: true,
   domain_rpc: true,
+  users_rpc: true,
 };
 const protections = {
   modules_protected: true,

@@ -254,6 +254,17 @@ export const documentSchemas = {
     seo,
     noindex: z.boolean().optional(),
   }),
+  post: z.object({
+    title: text.max(200),
+    slug: z.object({ _type: z.literal('slug').optional(), current: slug }),
+    image,
+    excerpt: text.max(350),
+    publishedAt: z.iso.date(),
+    body: richBody,
+    seo,
+    visible: z.boolean().optional(),
+    noindex: z.boolean().optional(),
+  }),
   category: z.object({
     name: text.max(200),
     note: z.string().nullish(),
@@ -321,7 +332,16 @@ export const documentSchemas = {
   gallery: z.object({ images: z.array(image).max(100) }),
   legal: legalSchema,
 };
-export const kinds = ['page', 'category', 'dish', 'settings', 'story', 'gallery', 'legal'] as const;
+export const kinds = [
+  'page',
+  'category',
+  'dish',
+  'settings',
+  'story',
+  'gallery',
+  'legal',
+  'post',
+] as const;
 export const kindSchema = z.enum(kinds);
 export type Kind = z.infer<typeof kindSchema>;
 export type Block = z.infer<typeof blockSchema>;
@@ -412,6 +432,23 @@ const draftSchemas = {
       .optional(),
     image: draftImage,
     blocks: z.array(draftBlocks).max(100).optional(),
+  }),
+  post: documentSchemas.post.partial().extend({
+    title: draftText,
+    slug: documentSchemas.post.shape.slug
+      .extend({ current: z.union([z.literal(''), slug]) })
+      .optional(),
+    image: draftImage,
+    excerpt: z.string().max(350).optional(),
+    body: z.array(richBody.element).max(200).optional(),
+    seo: seo
+      .partial()
+      .extend({
+        title: z.string().max(200).optional(),
+        description: z.string().max(180).optional(),
+        image: draftImage,
+      })
+      .optional(),
   }),
   category: documentSchemas.category.partial().extend({ name: z.string().max(200).optional() }),
   dish: documentSchemas.dish.partial().extend({
@@ -519,6 +556,15 @@ export const singletonIds: Partial<Record<Kind, string>> = {
 };
 export const revision = z.string().min(1).max(200).nullable();
 export const contentRequest = z.discriminatedUnion('action', [
+  z.object({
+    restaurantId: z.uuid(),
+    action: z.literal('delete_post'),
+    kind: z.literal('post'),
+    id: documentId,
+    draftRev: revision,
+    publishedRev: revision,
+  }),
+
   z.object({
     restaurantId: z.uuid(),
     action: z.literal('discard'),

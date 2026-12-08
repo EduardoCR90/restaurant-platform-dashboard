@@ -50,3 +50,11 @@ En **Legal y privacidad**, el propietario o responsable completa su nombre o raz
 4. Confirma los alérgenos declarados de cada receta desde la carta. Usa la selección normalizada y conserva las notas sobre trazas cuando correspondan.
 
 Los textos son borradores que requieren revisión. Consulta la [LSSI](https://www.boe.es/buscar/act.php?id=BOE-A-2002-13758), el [RGPD](https://eur-lex.europa.eu/eli/reg/2016/679/oj), la [LOPDGDD](https://www.boe.es/buscar/act.php?id=BOE-A-2018-16673), la [guía de cookies de la AEPD](https://www.aepd.es/guias/guia-cookies.pdf) y el [anexo II del Reglamento 1169/2011](https://eur-lex.europa.eu/eli/reg/2011/1169/oj).
+
+## Dar acceso a un cliente en un restaurante existente
+
+1. Entra como Super Admin y abre **Usuarios e invitaciones**.
+2. En **Invitar a un cliente**, escribe su correo y marca los restaurantes activos a los que deba acceder. Elige Propietario, Responsable o Personal para cada uno.
+3. Pulsa **Invitar o asignar acceso**. Una cuenta ya confirmada conserva su identidad y recibe las nuevas asignaciones. Si el cliente aún debe confirmar el correo, revisa el resultado en **Invitaciones recientes**.
+4. Si el enlace ya no sirve, pulsa **Reenviar invitación**. Para cambiar el rol o retirar solo un acceso, busca la cuenta y abre su ficha. Revocar una asignación conserva las demás.
+5. Los restaurantes creados con el template 0.6.0 reciben páginas, historia, galería y ocho productos de muestra. Reemplaza el contenido antes de habilitar la indexación. Publica contacto, horarios, precios y alérgenos confirmados.

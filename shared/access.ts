@@ -7,6 +7,7 @@ export const moduleKeys = [
   'qr_menu',
   'events',
   'analytics',
+  'blog',
 ] as const;
 export const moduleKey = z.enum(moduleKeys);
 export type ModuleKey = z.infer<typeof moduleKey>;
@@ -14,9 +15,15 @@ export const roles = ['restaurant_owner', 'restaurant_manager', 'restaurant_staf
 export type Role = (typeof roles)[number];
 export const modules = moduleKeys.map((key, i) => ({
   key,
-  name: ['Contenido y carta', 'Reservas', 'Turnos de personal', 'Carta QR', 'Eventos', 'Analítica'][
-    i
-  ],
+  name: [
+    'Contenido y carta',
+    'Reservas',
+    'Turnos de personal',
+    'Carta QR',
+    'Eventos',
+    'Analítica',
+    'Blog',
+  ][i],
   description: [
     'Páginas, bloques, imágenes y propuestas gastronómicas.',
     'Gestiona la disponibilidad de mesas.',
@@ -24,10 +31,12 @@ export const modules = moduleKeys.map((key, i) => ({
     'La carta siempre a mano.',
     'Experiencias y encuentros.',
     'Entiende la actividad del negocio.',
+    'Publica noticias y novedades del restaurante.',
   ][i],
-  implemented: key === 'content_management',
+  implemented: key === 'content_management' || key === 'blog',
   roles: ['restaurant_owner', 'restaurant_manager'] as readonly Role[],
-  routes: key === 'content_management' ? ['/content', '/menu'] : [],
+  routes:
+    key === 'content_management' ? ['/content', '/menu'] : key === 'blog' ? ['/content/post'] : [],
 }));
 export function canUseContent(
   role: Role | null,

@@ -11,6 +11,7 @@ type Value = {
   error: string;
   role: Role | null;
   contentAllowed: boolean;
+  blogAllowed: boolean;
 };
 const Context = createContext<Value | null>(null);
 export function RestaurantProvider({ children }: { children: ReactNode }) {
@@ -99,6 +100,17 @@ export function RestaurantProvider({ children }: { children: ReactNode }) {
         loading,
         error,
         role,
+        blogAllowed:
+          restaurant?.status === 'active' &&
+          canUseContent(role, data?.admin ?? false, granted, enabled) &&
+          !!data?.entitlements.some(
+            (item) =>
+              item.restaurant_id === restaurant.id && item.module_key === 'blog' && item.granted,
+          ) &&
+          !!data?.modules.some(
+            (item) =>
+              item.restaurant_id === restaurant.id && item.module_key === 'blog' && item.enabled,
+          ),
         contentAllowed:
           restaurant?.status === 'active' &&
           canUseContent(role, data?.admin ?? false, granted, enabled),

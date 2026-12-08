@@ -187,12 +187,12 @@ async function validateReferences(store: ContentStore, kind: Kind, doc: JsonReco
           'Referencia no publicada, inexistente o de tipo incorrecto. Publica primero las categorías referenciadas.',
         );
   }
-  if (kind === 'page') {
+  if (kind === 'page' || kind === 'post') {
     const slug = (doc.slug as { current?: string } | undefined)?.current;
     if (!slug) return;
     const found = await store.query<{ _id: string }[]>(
-      '*[_type == "page" && slug.current == $slug && !(_id in [$id,$draft])][0...1]{_id}',
-      { slug, id: id ?? '', draft: id ? `drafts.${id}` : '' },
+      '*[_type == $kind && slug.current == $slug && !(_id in [$id,$draft])][0...1]{_id}',
+      { kind, slug, id: id ?? '', draft: id ? `drafts.${id}` : '' },
     );
     if (found.length) throw new HttpError(409, 'Ya existe una página con esa ruta.');
   }
@@ -200,7 +200,11 @@ async function validateReferences(store: ContentStore, kind: Kind, doc: JsonReco
 
 function guardField(kind: Kind) {
   if (kind === 'legal') return 'ownerName';
-  return kind === 'gallery' ? 'images' : ['page', 'story'].includes(kind) ? 'title' : 'name';
+  return kind === 'gallery'
+    ? 'images'
+    : ['page', 'story', 'post'].includes(kind)
+      ? 'title'
+      : 'name';
 }
 function revisionGuard(kind: Kind, doc: SanityDocument, rev: string | null): JsonRecord {
   const field = guardField(kind);
@@ -373,7 +377,7 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
   if (req.action === 'upload') return store.upload(validateUpload(req.data, req.mime), req.mime);
   if (req.action === 'list') {
     const docs = await store.query<SanityDocument[]>(
-      '*[_type == $kind && !(_id in path("versions.**"))] | order(_id asc)[0...1001]{_id,_type,_rev,title,name,visible,status,slug}',
+      '*[_type == $kind && !(_id in path("versions.**"))] | order(publishedAt desc, _id asc)[0...1001]{_id,_type,_rev,title,name,visible,status,slug}',
       { kind: req.kind },
     );
     if (docs.length > 1000)
@@ -396,7 +400,9 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
         withdrawn: isDraft ? previous?.withdrawn || false : isWithdrawn(req.kind, doc),
       });
     }
-    return [...result.values()].sort((a, b) => a.title.localeCompare(b.title, 'es'));
+    return req.kind === 'post'
+      ? [...result.values()]
+      : [...result.values()].sort((a, b) => a.title.localeCompare(b.title, 'es'));
   }
   if (req.action === 'create') {
     if (singletonIds[req.kind])
@@ -422,6 +428,19 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
     !(req.action === 'save' && singletonIds[req.kind] === req.id)
   )
     throw new HttpError(404, 'Documento no encontrado');
+  if (req.action === 'delete_post') {
+    if (current.published && !isWithdrawn('post', current.published))
+      throw new HttpError(409, 'Retira la entrada de la web antes de eliminarla.');
+    const mutations: JsonRecord[] = [];
+    for (const [doc, rev] of [
+      [current.draft, req.draftRev],
+      [current.published, req.publishedRev],
+    ] as const) {
+      if (doc) mutations.push(revisionGuard('post', doc, rev), { delete: { id: doc._id } });
+    }
+    await store.mutate(mutations);
+    return { deleted: true };
+  }
   if (req.action === 'discard') {
     if (!current.draft) throw new HttpError(409, 'No hay borrador para descartar');
     guardDesign(req.kind, current.published, current.draft);

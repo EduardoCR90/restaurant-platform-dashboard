@@ -15,6 +15,7 @@ export function Layout() {
     ['/', 'Vista general'],
     ['/content/page', 'Contenido'],
     ['/content/category', 'Carta'],
+    ...(workspace.blogAllowed ? [['/content/post', 'Blog']] : []),
     ...(workspace.contentAllowed
       ? [['/documentacion-componentes', 'Documentación de componentes']]
       : []),
@@ -22,16 +23,33 @@ export function Layout() {
     ['/modules', 'Módulos'],
     ['/settings', 'Configuración'],
     ['/profile', 'Mi perfil'],
-    ...(workspace.data?.admin ? [['/administration', 'Administración']] : []),
   ];
+  const navLinks = (items: string[][]) =>
+    items.map(([to, label]) => (
+      <NavLink
+        key={to}
+        to={to}
+        end={to === '/' || to === '/administration'}
+        onClick={() => dialog.current?.close()}
+      >
+        {label}
+        <span aria-hidden="true">↗</span>
+      </NavLink>
+    ));
   const nav = (
     <nav aria-label="Navegación del espacio">
-      {links.map(([to, label]) => (
-        <NavLink key={to} to={to} end={to === '/'} onClick={() => dialog.current?.close()}>
-          {label}
-          <span aria-hidden="true">↗</span>
-        </NavLink>
-      ))}
+      <p className="sidebar-label">Gestión del restaurante</p>
+      {navLinks(links)}
+      {workspace.data?.admin && (
+        <>
+          <hr className="nav-divider" />
+          <p className="sidebar-label">Administración de plataforma</p>
+          {navLinks([
+            ['/administration', 'Administración'],
+            ['/administration/users', 'Usuarios e invitaciones'],
+          ])}
+        </>
+      )}
     </nav>
   );
   async function logout() {
@@ -51,7 +69,6 @@ export function Layout() {
         <NavLink className="brand" to="/">
           restaurant<span>platform / workspace</span>
         </NavLink>
-        <p className="sidebar-label">Tu espacio de gestión</p>
         {nav}
         <div className="sidebar-bottom">
           <span>{auth.profile?.display_name || auth.session?.user.email}</span>
