@@ -1113,3 +1113,15 @@ select {
 .domain-check {
   margin-block: 1rem;
 }
+.nav-divider {
+  border: 0;
+  border-top: 1px solid currentColor;
+  margin: 1rem 0 0.5rem;
+  opacity: 0.2;
+}
+.user-directory label {
+  max-width: 38rem;
+}
+.user-directory .block-panel > div {
+  margin-block: 1rem;
+}

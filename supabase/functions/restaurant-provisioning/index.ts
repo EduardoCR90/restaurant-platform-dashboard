@@ -1,3 +1,6 @@
+import { initializeEditorialContent } from '../../../shared/editorial-seed.ts';
+import { managedEditorialStore } from '../_shared/managed-editorial-store.ts';
+import { seedImages } from '../_shared/editorial-seed-images.ts';
 import { describeDomain } from '../../../shared/pages-readiness.ts';
 import { githubManagement, githubProvisioningConfiguration } from '../_shared/github-management.ts';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -358,6 +361,47 @@ Deno.serve(
           );
         },
         async astro(operation, job) {
+          const [major, minor] = job.template.version.split('.').map(Number);
+          if (
+            operation === 'start' &&
+            !job.astro &&
+            job.restaurant_id &&
+            (major > 0 || minor >= 6)
+          ) {
+            const record = async (outcome: string) => {
+              const result = await admin.rpc('admin_record_editorial_seed', {
+                actor: user.id,
+                request: job.request_id,
+                lease: claim.leaseToken,
+                outcome,
+              });
+              if (result.error) databaseFailure();
+            };
+            await record('running');
+            try {
+              const store = await managedEditorialStore(admin, job.restaurant_id);
+              const outcome = await initializeEditorialContent(store, job.name, async () => {
+                return Promise.all(
+                  seedImages.map(async (encoded) => {
+                    const asset = await store.upload(
+                      Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0)),
+                      'image/jpeg',
+                    );
+                    return {
+                      _type: 'editorialImage' as const,
+                      asset: { _type: 'reference' as const, _ref: asset._id },
+                      alt: 'Imagen gastronómica de ejemplo',
+                    };
+                  }),
+                );
+              });
+              await record(outcome);
+            } catch {
+              await record('failed');
+              throw new RestaurantProvisioningStepError('sanity', true);
+            }
+          }
+
           const body =
             operation === 'start'
               ? {

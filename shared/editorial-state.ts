@@ -3,12 +3,12 @@ export function isWithdrawn(kind: string, document?: Record<string, unknown>): b
     !!document &&
     (kind === 'page'
       ? document.status === 'hidden'
-      : ['dish', 'category'].includes(kind) && document.visible === false)
+      : ['dish', 'category', 'post'].includes(kind) && document.visible === false)
   );
 }
 export function canWithdraw(kind: string, document: Record<string, unknown>): boolean {
   return (
-    ['page', 'dish', 'category'].includes(kind) &&
+    ['page', 'dish', 'category', 'post'].includes(kind) &&
     !(kind === 'page' && (document.slug as { current?: string } | undefined)?.current === 'inicio')
   );
 }

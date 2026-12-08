@@ -12,7 +12,7 @@ const user = {
   user_metadata: {},
   created_at: '2026-10-31T00:00:00Z',
 };
-async function mockedWorkspace(page: Page, superAdmin = false, contentModule = true) {
+async function mockedWorkspace(page: Page, superAdmin = false, contentModule = true, blog = false) {
   const accessToken =
     Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url') +
     '.' +
@@ -41,10 +41,10 @@ async function mockedWorkspace(page: Page, superAdmin = false, contentModule = t
     { project, accessToken, user },
   );
   let snapshot = {
-    id: 'page1',
+    id: blog ? 'post-1' : 'page1',
     visualContractVersion: 2 as const,
     permissions: { contractVersion: 1 as const, manageDesign: superAdmin, designDraft: false },
-    kind: 'page',
+    kind: blog ? 'post' : 'page',
     draftRev: null as string | null,
     publishedRev: 'published-1' as string | null,
     document: {
@@ -52,6 +52,29 @@ async function mockedWorkspace(page: Page, superAdmin = false, contentModule = t
       slug: { _type: 'slug', current: 'experiencias' },
       intro: 'Contenido de ensayo',
       blocks: [],
+      ...(blog
+        ? {
+            excerpt: 'Un extracto de muestra',
+            publishedAt: '2026-12-04',
+            body: [
+              {
+                _type: 'block',
+                _key: 'demo',
+                style: 'normal',
+                markDefs: [],
+                children: [{ _type: 'span', _key: 'text', text: 'Texto de ensayo', marks: [] }],
+              },
+            ],
+            image: {
+              _type: 'image',
+              alt: 'Mesa preparada',
+              asset: {
+                _type: 'reference',
+                _ref: 'image-fe596b619aa48c3e58ca50047faf01bc9fea5d0a-680x453-webp',
+              },
+            },
+          }
+        : {}),
       seo: { title: 'Experiencias', description: 'Descripción de ensayo' },
     },
   };
@@ -81,10 +104,12 @@ async function mockedWorkspace(page: Page, superAdmin = false, contentModule = t
     else if (url.pathname.includes('/rest/v1/restaurant_module_entitlements'))
       body = [
         { restaurant_id: restaurantId, module_key: 'content_management', granted: contentModule },
+        ...(blog ? [{ restaurant_id: restaurantId, module_key: 'blog', granted: true }] : []),
       ];
     else if (url.pathname.includes('/rest/v1/restaurant_modules'))
       body = [
         { restaurant_id: restaurantId, module_key: 'content_management', enabled: contentModule },
+        ...(blog ? [{ restaurant_id: restaurantId, module_key: 'blog', enabled: true }] : []),
       ];
     else if (url.pathname.includes('/rest/v1/restaurant_integrations')) body = [];
     else if (url.pathname.includes('/rpc/is_platform_admin')) body = superAdmin;
@@ -99,7 +124,7 @@ async function mockedWorkspace(page: Page, superAdmin = false, contentModule = t
       };
       if (request.action === 'list')
         body =
-          request.kind === 'page' && !removed
+          request.kind === snapshot.kind && !removed
             ? [
                 {
                   id: snapshot.id,
@@ -1009,4 +1034,57 @@ test('guarda una página incompleta, conserva la edición al abrir la guía y en
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
     true,
   );
+});
+
+test('Super Admin asigna varios restaurantes en una invitación aislada', async ({ page }) => {
+  await mockedWorkspace(page, true);
+  let assignments: unknown;
+  await page.route('**/functions/v1/platform-admin', async (route) => {
+    const { operation, payload } = route.request().postDataJSON();
+    if (operation === 'directory_invite') assignments = payload.restaurants;
+    await route.fulfill({
+      json: operation === 'directory_invite' ? { sent: true } : { users: [], invitations: [] },
+    });
+  });
+  await page.goto('/administration/users');
+  await expect(page.getByRole('heading', { name: 'Usuarios e invitaciones' })).toBeVisible();
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Navegación del espacio' })
+      .getByText('Administración de plataforma', { exact: true }),
+  ).toBeVisible();
+  await page.getByLabel('Correo electrónico').fill('client@example.test');
+  await page.getByLabel('Restaurante de prueba', { exact: true }).check();
+  await page.getByLabel('Segundo restaurante', { exact: true }).check();
+  await page.getByLabel('Rol en Segundo restaurante').selectOption('restaurant_manager');
+  await page.screenshot({ path: test.info().outputPath('menu-y-usuarios.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Invitar o asignar acceso' }).click();
+  await expect(page.getByText('Invitación enviada.')).toBeVisible();
+  expect(assignments).toEqual([
+    { restaurant_id: restaurantId, role: 'restaurant_owner' },
+    { restaurant_id: b, role: 'restaurant_manager' },
+  ]);
+});
+
+test('El propietario edita Portable Text en el Blog y conserva el formato al guardar', async ({
+  page,
+}) => {
+  await mockedWorkspace(page, false, true, true);
+  await page.goto('/content/post');
+  await expect(page.getByRole('link', { name: 'Blog', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Blog', exact: true })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('listado-blog.png'), fullPage: true });
+  await page.getByText('Experiencias', { exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Añadir párrafo' })).toBeVisible();
+  await page.getByLabel('Subrayado', { exact: true }).check();
+  await expect(page.getByRole('button', { name: 'Deshacer' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Deshacer' }).click();
+  await expect(page.getByLabel('Subrayado', { exact: true })).not.toBeChecked();
+  await page.getByRole('button', { name: 'Rehacer' }).click();
+  await expect(page.getByLabel('Subrayado', { exact: true })).toBeChecked();
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  await expect(page.getByLabel('Subrayado', { exact: true })).toBeChecked();
+  await page.screenshot({ path: test.info().outputPath('editor-blog.png'), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

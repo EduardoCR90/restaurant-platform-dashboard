@@ -1,3 +1,4 @@
+import { UserDirectory } from '../features/settings/UserDirectory';
 import { ComponentDocumentation } from '../features/content/ComponentLibrary';
 import {
   createBrowserRouter,
@@ -84,6 +85,7 @@ function appRoutes() {
       <Route path="/auth/update-password" element={<AuthPage mode="update" />} />
       <Route element={<Protected />}>
         <Route element={<Workspace />}>
+          <Route path="administration/users" element={<UserDirectory />} />
           <Route index element={<HomePage />} />
           <Route path="documentacion-componentes" element={<ComponentDocumentation />} />
           <Route

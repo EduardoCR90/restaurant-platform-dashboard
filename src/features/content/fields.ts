@@ -49,10 +49,11 @@ const order: Field = { name: 'order', label: 'Orden', type: 'number', required: 
 const visible: Field = { name: 'visible', label: 'Visible en la web', type: 'boolean' };
 export const kindLabels: Record<Kind, string> = {
   page: 'Páginas',
+  post: 'Blog',
   category: 'Categorías',
   dish: 'Platos',
   settings: 'Configuración editorial',
-  story: 'Historia y chef',
+  story: 'Historia',
   gallery: 'Galería',
   legal: 'Legal y privacidad',
 };
@@ -82,6 +83,33 @@ export const fields: Record<Kind, Field[]> = {
     seo,
     { name: 'noindex', label: 'Excluir de buscadores', type: 'boolean' },
     compositionField,
+  ],
+  post: [
+    title,
+    {
+      name: 'slug',
+      label: 'Ruta de la entrada',
+      type: 'object',
+      fields: [
+        { name: 'current', label: 'Slug (minúsculas y guiones)', type: 'text', required: true },
+      ],
+    },
+    { ...picture, required: true },
+    {
+      name: 'excerpt',
+      label: 'Extracto (máximo 350 caracteres)',
+      type: 'textarea',
+      required: true,
+    },
+    {
+      name: 'publishedAt',
+      label: 'Fecha de publicación (AAAA-MM-DD)',
+      type: 'text',
+      required: true,
+    },
+    { name: 'body', label: 'Contenido de la entrada', type: 'richtext', required: true },
+    seo,
+    { name: 'noindex', label: 'Excluir de buscadores', type: 'boolean' },
   ],
   category: [
     { name: 'name', label: 'Nombre', type: 'text', required: true },
@@ -282,6 +310,17 @@ export function initialDocument(kind: Kind): Record<string, unknown> {
       noindex: false,
       blocks: [],
       seo: { _type: 'seo', title: '', description: '' },
+    };
+  if (kind === 'post')
+    return {
+      title: '',
+      slug: { _type: 'slug', current: '' },
+      excerpt: '',
+      publishedAt: new Date().toISOString().slice(0, 10),
+      body: [],
+      seo: { _type: 'seo', title: '', description: '' },
+      visible: true,
+      noindex: false,
     };
   if (kind === 'category') return { name: '', note: '', order: 0, visible: true };
   if (kind === 'dish')

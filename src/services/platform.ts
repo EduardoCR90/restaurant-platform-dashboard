@@ -200,6 +200,9 @@ export const contentApi = {
   async document(body: Exclude<ContentRequest, { action: 'list' | 'upload' | 'discard' }>) {
     return snapshotSchema.parse(await invoke('content', body));
   },
+  async deletePost(body: Extract<ContentRequest, { action: 'delete_post' }>) {
+    return invoke('content', body);
+  },
   async discard(body: Extract<ContentRequest, { action: 'discard' }>) {
     return discardResultSchema.parse(await invoke('content', body));
   },

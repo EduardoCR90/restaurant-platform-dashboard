@@ -35,6 +35,8 @@ const statusLabels = {
 } as const;
 
 const errorDetails: Record<string, string> = {
+  seed_failed:
+    'No se pudo preparar el contenido inicial. El reintento conserva el contenido existente.',
   connection: 'El proveedor no respondió a tiempo o limitó las solicitudes.',
   dispatch: 'GitHub no confirmó el workflow de inicialización.',
   credentials: 'El proveedor rechazó la credencial del servidor.',
@@ -68,6 +70,9 @@ const checkpoints: Record<string, string> = {
   initialization_dispatched: 'Inicialización enviada a GitHub',
   source_ready: 'Código fuente verificado',
   'astro:completed': 'Web publicada en GitHub Pages',
+  seed_content: 'Preparando el contenido de ejemplo',
+  seed_created: 'Contenido inicial editable preparado',
+  seed_preserved: 'Contenido editorial existente conservado',
   domain_verified: 'Dominio personalizado confirmado',
 };
 
@@ -395,23 +400,25 @@ export function RestaurantProvisioningPanel() {
           </figure>
           <div className="field-group">
             <span>Módulos</span>
-            {moduleCatalog.map((module) => (
-              <label className="check-row" key={module.key}>
-                <input
-                  type="checkbox"
-                  checked={enabledModules.includes(module.key)}
-                  disabled={module.key === 'content_management'}
-                  onChange={(event) =>
-                    setEnabledModules((items) =>
-                      event.target.checked
-                        ? [...items, module.key]
-                        : items.filter((key) => key !== module.key),
-                    )
-                  }
-                />
-                {module.name}
-              </label>
-            ))}
+            {moduleCatalog
+              .filter((module) => module.key !== 'blog')
+              .map((module) => (
+                <label className="check-row" key={module.key}>
+                  <input
+                    type="checkbox"
+                    checked={enabledModules.includes(module.key)}
+                    disabled={module.key === 'content_management'}
+                    onChange={(event) =>
+                      setEnabledModules((items) =>
+                        event.target.checked
+                          ? [...items, module.key]
+                          : items.filter((key) => key !== module.key),
+                      )
+                    }
+                  />
+                  {module.name}
+                </label>
+              ))}
           </div>
         </fieldset>
         <fieldset>

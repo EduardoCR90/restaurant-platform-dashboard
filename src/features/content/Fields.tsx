@@ -136,17 +136,44 @@ function ImageField({ value, onChange }: { value: unknown; onChange: (value: unk
 }
 function PortableEditor({
   value,
-  onChange,
+  onChange: update,
 }: {
   value: unknown;
   onChange: (value: unknown) => void;
 }) {
   const paragraphs = rows(value);
+  const [history, setHistory] = useState<{ past: unknown[]; future: unknown[] }>({
+    past: [],
+    future: [],
+  });
+  function onChange(next: unknown) {
+    setHistory((previous) => ({ past: [...previous.past.slice(-49), value], future: [] }));
+    update(next);
+  }
+  function undo(redo = false) {
+    const stack = redo ? history.future : history.past;
+    if (!stack.length) return;
+    update(stack.at(-1));
+    setHistory(
+      redo
+        ? { past: [...history.past, value], future: stack.slice(0, -1) }
+        : { past: stack.slice(0, -1), future: [...history.future, value] },
+    );
+  }
+
   function set(index: number, next: JsonRecord) {
     onChange(paragraphs.map((p, i) => (i === index ? next : p)));
   }
   return (
     <div>
+      <div className="array-tools">
+        <button type="button" disabled={!history.past.length} onClick={() => undo()}>
+          Deshacer
+        </button>
+        <button type="button" disabled={!history.future.length} onClick={() => undo(true)}>
+          Rehacer
+        </button>
+      </div>
       {paragraphs.map((p, index) => (
         <section className="array-item" key={String(p._key)}>
           <div className="array-tools">
@@ -217,9 +244,9 @@ function PortableEditor({
                   />
                 </label>
                 {[
-                  ...['strong', 'em'].map((name) => ({
+                  ...['strong', 'em', 'underline'].map((name) => ({
                     id: name,
-                    label: name === 'strong' ? 'Negrita' : 'Cursiva',
+                    label: name === 'strong' ? 'Negrita' : name === 'em' ? 'Cursiva' : 'Subrayado',
                   })),
                   ...rows(p.markDefs).map((def) => ({
                     id: String(def._key),
@@ -242,6 +269,16 @@ function PortableEditor({
                     {mark.label}
                   </label>
                 ))}
+                <p
+                  aria-label="Vista previa del fragmento"
+                  style={{
+                    fontWeight: marks.includes('strong') ? 'bold' : undefined,
+                    fontStyle: marks.includes('em') ? 'italic' : undefined,
+                    textDecoration: marks.includes('underline') ? 'underline' : undefined,
+                  }}
+                >
+                  {String(span.text || '')}
+                </p>
                 <button
                   type="button"
                   onClick={() =>

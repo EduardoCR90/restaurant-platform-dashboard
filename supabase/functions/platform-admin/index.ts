@@ -1,3 +1,7 @@
+import { managedEditorialStore } from '../_shared/managed-editorial-store.ts';
+import { githubManagement, githubProvisioningConfiguration } from '../_shared/github-management.ts';
+import { directoryRequest } from '../../../shared/user-directory.ts';
+import { z } from 'zod';
 import { createClient } from '@supabase/supabase-js';
 import { adminRequest } from '../../../shared/access.ts';
 import { HttpError } from '../../../shared/editor-service.ts';
@@ -49,6 +53,50 @@ Deno.serve(
           return data;
         },
       });
+    }
+    if (
+      raw &&
+      typeof raw === 'object' &&
+      'operation' in raw &&
+      typeof raw.operation === 'string' &&
+      raw.operation.startsWith('directory_')
+    ) {
+      const input = directoryRequest.parse(raw);
+      const rpc = async (operation: string, payload: unknown) => {
+        const { data, error } = await admin.rpc('admin_user_directory', {
+          actor: user.id,
+          operation,
+          payload,
+        });
+        if (error || !data)
+          throw new HttpError(
+            409,
+            'No se pudo completar la operación. Revisa permisos, estado de la invitación o asignaciones existentes.',
+          );
+        return data;
+      };
+      if (input.operation === 'directory_list') return rpc('list', input.payload);
+      if (input.operation === 'directory_access') return rpc('access', input.payload);
+      if (input.operation === 'directory_cancel') return rpc('cancel', input.payload);
+      const redirect = Deno.env.get('INVITE_REDIRECT_URL');
+      if (!redirect?.startsWith('https://'))
+        throw new HttpError(503, 'Configura el destino seguro de invitaciones.');
+      const prepared = z
+        .object({ email: z.email(), claim: z.uuid(), send: z.boolean() })
+        .parse(
+          await rpc(input.operation === 'directory_invite' ? 'prepare' : 'resend', input.payload),
+        );
+      if (!prepared.send) return { assigned: true };
+      const { data, error } = await admin.auth.admin.inviteUserByEmail(prepared.email, {
+        redirectTo: redirect,
+      });
+      await rpc('finish', { claim: prepared.claim, user_id: data.user?.id ?? null });
+      if (error || !data.user)
+        throw new HttpError(
+          502,
+          'No se pudo confirmar el envío. Revisa la invitación antes de reenviar.',
+        );
+      return { sent: true };
     }
     const input = adminRequest.parse(raw);
     if (input.operation === 'invite') {
@@ -120,6 +168,48 @@ Deno.serve(
         );
       return { id: invitation.id };
     }
+    if (
+      input.operation === 'entitlement' &&
+      input.payload.module_key === 'blog' &&
+      !input.payload.granted
+    ) {
+      const current = await admin
+        .from('restaurant_modules')
+        .select('enabled')
+        .eq('restaurant_id', input.payload.restaurant_id)
+        .eq('module_key', 'blog')
+        .maybeSingle();
+      if (current.error || current.data?.enabled)
+        throw new HttpError(
+          409,
+          'Desactiva el blog y confirma su despliegue antes de retirar el módulo.',
+        );
+    }
+    const blog =
+      input.operation === 'module_activation' && input.payload.module_key === 'blog'
+        ? input.payload
+        : null;
+    const blogStore = blog ? await managedEditorialStore(admin, blog.restaurant_id) : null;
+    if (blog?.enabled && blogStore) {
+      const version = await admin
+        .from('restaurant_websites')
+        .select('installed_version')
+        .eq('restaurant_id', blog.restaurant_id)
+        .maybeSingle();
+      const [major, minor] = (version.data?.installed_version ?? '').split('.').map(Number);
+      if (version.error || !(major > 0 || (major === 0 && minor >= 6)))
+        throw new HttpError(
+          409,
+          'Actualiza la web al template 0.6.0 o posterior antes de activar el blog.',
+        );
+      const collision = await blogStore.query<boolean>(
+        'count(*[_type == "page" && slug.current == "blog"]) > 0',
+        {},
+      );
+      if (collision)
+        throw new HttpError(409, 'Cambia primero la ruta de la página que ya utiliza /blog/.');
+    }
+
     const { data, error } = await admin.rpc(
       ['module_activation', 'select_template'].includes(input.operation)
         ? 'admin_website_configure'
@@ -135,6 +225,37 @@ Deno.serve(
         422,
         'Operación rechazada. Revisa los datos y los conflictos de unicidad.',
       );
+    if (blog && blogStore) {
+      try {
+        await blogStore.mutate([
+          {
+            createIfNotExists: {
+              _id: 'restaurant-blog',
+              _type: 'blogConfiguration',
+              enabled: false,
+            },
+          },
+          { patch: { id: 'restaurant-blog', set: { enabled: blog.enabled } } },
+        ]);
+        const website = await admin
+          .from('website_deployments')
+          .select('repository')
+          .eq('restaurant_id', blog.restaurant_id)
+          .eq('enabled', true)
+          .single();
+        if (website.error || !website.data) throw new Error('Missing website');
+        const config = githubProvisioningConfiguration((name) => Deno.env.get(name));
+        await githubManagement({ ...config, workflow: 'deploy.yml' }).dispatch(
+          website.data.repository,
+          {},
+        );
+      } catch {
+        throw new HttpError(
+          502,
+          'Se guardó el cambio del módulo. Repite la misma acción para sincronizar la web y solicitar el despliegue.',
+        );
+      }
+    }
     return { id: data };
   }),
 );

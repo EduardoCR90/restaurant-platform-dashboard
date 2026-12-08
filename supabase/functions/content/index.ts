@@ -26,7 +26,11 @@ Deno.serve(
         const integration = await resolveContentIntegration(restaurantId, {
           authorize: async (id) => {
             const rpc =
-              'kind' in input && input.kind === 'legal' ? 'authorize_legal' : 'authorize_content';
+              'kind' in input && input.kind === 'legal'
+                ? 'authorize_legal'
+                : 'kind' in input && input.kind === 'post'
+                  ? 'authorize_blog'
+                  : 'authorize_content';
             const { data, error } = await client.rpc(rpc, { restaurant: id });
             if (error)
               throw new HttpError(
@@ -79,6 +83,27 @@ Deno.serve(
               }
             : {}),
         });
+        if (input.action === 'delete_post') {
+          const latest = await admin
+            .from('publication_operations')
+            .select('state,action')
+            .eq('restaurant_id', restaurantId)
+            .eq('integration_id', integration.integrationId)
+            .eq('document_id', input.id)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          if (latest.error)
+            throw new HttpError(503, 'No se pudo verificar el estado del despliegue.');
+          if (
+            latest.data &&
+            (['publishing_sanity', 'awaiting_deployment', 'deploying'].includes(
+              latest.data.state,
+            ) ||
+              (latest.data.action === 'withdraw' && latest.data.state !== 'updated'))
+          )
+            throw new HttpError(409, 'Espera a que la retirada se vea reflejada en la web.');
+        }
         if (
           input.action === 'publish' ||
           input.action === 'withdraw' ||
