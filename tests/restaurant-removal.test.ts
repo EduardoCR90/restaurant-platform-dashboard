@@ -47,8 +47,7 @@ const existingSanity = [
   () => inventory({ id: plan.project_id, organizationId: 'fixture-org' }),
   () => Response.json({ result: 1 }),
 ];
-const missingProject = () =>
-  Response.json({ message: 'Project with ID "pfixture" not found' }, { status: 404 });
+const missingProject = () => Response.json({ error: 'Not Found' }, { status: 404 });
 const missingDataset = () =>
   Response.json(
     {
@@ -130,27 +129,82 @@ describe('identidad del recurso y respuestas de proveedor', () => {
     expect(fetcher.mock.calls.map(([, init]) => init?.method)).toEqual(['GET']);
   });
 
-  it('rechaza un 404 genérico y una discrepancia entre inventario y API autenticada', async () => {
+  it('rechaza una ficha con 404 si la API de contenido no confirma el dataset y proyecto exactos', async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    for (const response of [
+      org,
+      () => inventory(),
+      missingProject,
+      unavailable,
+      org,
+      () => inventory(),
+      missingProject,
+      () =>
+        Response.json(
+          {
+            error: 'Dataset not found',
+            message: 'Dataset "production" not found for project ID "otherproject"',
+          },
+          { status: 404 },
+        ),
+    ]) {
+      fetcher.mockImplementationOnce(async () => response());
+    }
+    const pause = vi.fn(wait);
+    const providers = restaurantRemovalProviders(env, fetcher, pause);
+    for (let attempt = 0; attempt < 2; attempt++)
+      await expect(providers.sanityAbsent(plan)).rejects.toMatchObject({
+        code: 'unverified',
+        step: 'sanity_content',
+        status: 404,
+      });
+    expect(pause).not.toHaveBeenCalled();
+    expect(fetcher.mock.calls.every(([, options]) => options?.method === 'GET')).toBe(true);
+  });
+
+  it('repite únicamente las lecturas cuando persiste el recurso, con un límite de dos esperas', async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    const stale = () => inventory({ id: plan.project_id, organizationId: 'fixture-org' });
+    for (const response of [
+      org,
+      stale,
+      org,
+      () => inventory(),
+      missingProject,
+      missingDataset,
+      org,
+      stale,
+      org,
+      stale,
+      org,
+      stale,
+    ])
+      fetcher.mockImplementationOnce(async () => response());
+    const pause = vi.fn<(delay: number) => Promise<void>>(async () => {});
+    const providers = restaurantRemovalProviders(env, fetcher, pause);
+    await expect(providers.sanityAbsent(plan)).resolves.toBeUndefined();
+    await expect(providers.sanityAbsent(plan)).rejects.toMatchObject({
+      code: 'provider',
+      step: 'sanity_inventory',
+      status: 200,
+    });
+    expect(pause.mock.calls).toEqual([[700], [700], [1600]]);
+  });
+
+  it('no interpreta como baja el rechazo de la credencial en la ficha', async () => {
     const fetcher = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(org())
       .mockResolvedValueOnce(inventory())
-      .mockResolvedValueOnce(Response.json({ message: 'Not Found' }, { status: 404 }))
-      .mockResolvedValueOnce(org())
-      .mockResolvedValueOnce(inventory())
-      .mockResolvedValueOnce(missingProject())
-      .mockResolvedValueOnce(Response.json({ result: 1 }));
-    const providers = restaurantRemovalProviders(env, fetcher, wait);
-    await expect(providers.sanityAbsent(plan)).rejects.toMatchObject({
-      code: 'unverified',
+      .mockResolvedValueOnce(new Response(null, { status: 403 }));
+    await expect(
+      restaurantRemovalProviders(env, fetcher, wait).sanityAbsent(plan),
+    ).rejects.toMatchObject({
+      code: 'permissions',
       step: 'sanity_project',
+      status: 403,
     });
-    await expect(providers.sanityAbsent(plan)).rejects.toMatchObject({
-      code: 'provider',
-      step: 'sanity_content',
-      status: 200,
-    });
-    expect(fetcher.mock.calls.every(([, options]) => options?.method === 'GET')).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(3);
   });
 
   it('respeta Retry-After en un rechazo explícito y solo confirma con 204', async () => {
@@ -232,7 +286,9 @@ describe('eliminación mediante checkpoints', () => {
       gh,
       () => new Response(null, { status: 204 }),
       org,
-      () => inventory({ id: plan.project_id, organizationId: 'fixture-org' }),
+      () => inventory(),
+      missingProject,
+      unavailable,
       org,
       () => inventory(),
       missingProject,
@@ -254,6 +310,7 @@ describe('eliminación mediante checkpoints', () => {
     expect(fetcher.mock.calls).toHaveLength(before);
     await expect(executeRestaurantRemoval(verify, { rpc, providers })).rejects.toMatchObject({
       status: 409,
+      message: expect.stringContaining('Dataset en la API de contenido de Sanity (HTTP 404)'),
     });
     await expect(executeRestaurantRemoval(verify, { rpc, providers })).resolves.toMatchObject({
       stage: 'completed',

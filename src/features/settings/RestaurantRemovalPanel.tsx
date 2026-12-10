@@ -319,7 +319,13 @@ export function RestaurantRemovalPanel({
               </p>
             )}
           <Timeline job={current} remaining={remaining} />
-          {resuming && <p role="status">Solicitando la continuación al servidor…</p>}
+          {resuming && (
+            <p role="status">
+              {current.stage === 'sanity'
+                ? 'Verificando organización, proyecto y dataset en Sanity…'
+                : 'Solicitando la continuación al servidor…'}
+            </p>
+          )}
           {current.stage === 'sanity' && current.plan.project_id && (
             <div className="removal-notice">
               <strong>
@@ -338,7 +344,7 @@ export function RestaurantRemovalPanel({
               </a>
             </div>
           )}
-          {current.error_code && (
+          {current.error_code && !error && (
             <p role="alert" className="removal-notice">
               {removalError(current)}
             </p>
