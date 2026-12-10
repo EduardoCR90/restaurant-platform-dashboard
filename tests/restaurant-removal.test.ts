@@ -104,6 +104,36 @@ describe('identidad del recurso y respuestas de proveedor', () => {
     expect(fetcher.mock.calls.map(([, init]) => init?.method)).toEqual(['GET']);
   });
 
+  it('distingue el rechazo del DELETE en Sanity de la comprobación de permisos', async () => {
+    const denied = new Response('private response', { status: 403 });
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(project())
+      .mockResolvedValueOnce(permissions())
+      .mockResolvedValueOnce(datasets())
+      .mockResolvedValueOnce(denied)
+      .mockResolvedValueOnce(project())
+      .mockResolvedValueOnce(Response.json(['readProject']));
+    const provider = restaurantRemovalProviders(env, fetcher, wait);
+    await expect(provider.sanityProject(plan, true)).rejects.toMatchObject({
+      code: 'permissions',
+      step: 'sanity_delete',
+      status: 403,
+    });
+    await expect(provider.sanityProject(plan, true)).rejects.toMatchObject({
+      code: 'permissions',
+      step: 'sanity_permissions',
+    });
+    expect(fetcher.mock.calls.map(([, init]) => init?.method)).toEqual([
+      'GET',
+      'GET',
+      'GET',
+      'DELETE',
+      'GET',
+      'GET',
+    ]);
+  });
+
   it('respeta Retry-After en un rechazo explícito y solo confirma con 204', async () => {
     const pause = vi.fn<(delay: number) => Promise<void>>(async () => {});
     const fetcher = vi

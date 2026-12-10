@@ -734,6 +734,7 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   );
   await page.clock.install();
   await page.goto('/administration');
+  await page.getByText('Altas de restaurantes', { exact: true }).click();
   const provisioning = page.getByRole('region', { name: 'Crear un restaurante' });
   await provisioning.getByLabel('Nombre').fill('Burger House');
   await provisioning.getByLabel('Slug interno').fill('burger-house');
@@ -751,7 +752,7 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   await page.getByRole('button', { name: 'Verificar y continuar' }).click();
   await expect(page.getByText(/Alta completada · intento 2/)).toBeVisible();
   await page.getByText('Detalles técnicos', { exact: true }).click();
-  await expect(page.getByText('EduardoCR90/burger-house-restaurant')).toBeVisible();
+  await expect(provisioning.getByText('EduardoCR90/burger-house-restaurant')).toBeVisible();
   await expect(page.getByRole('cell', { name: 'eduardocr90.github.io' })).toBeVisible();
   await page
     .getByRole('heading', { name: 'Conectar el dominio personalizado' })
@@ -768,6 +769,7 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
     page.getByRole('heading', { name: 'Conectar el dominio personalizado' }),
   ).toHaveCount(0);
   await page.reload();
+  await page.getByText('Altas de restaurantes', { exact: true }).click();
   await expect(page.getByText('Dominio personalizado confirmado', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Ir a la gestión editorial' })).toBeVisible();
   await page.getByRole('link', { name: 'Abrir web pública' }).scrollIntoViewIfNeeded();
@@ -893,6 +895,7 @@ test('Super Admin revisa el alcance y confirma el identificador antes de suspend
   await page.route(`https://${project}.supabase.co/functions/v1/platform-admin`, async (route) => {
     const input = route.request().postDataJSON();
     operations.push(input.operation);
+    if (input.operation === 'removal_list') return route.fulfill({ json: [] });
     if (input.operation === 'removal_preview') {
       expect(input.payload).toEqual({ restaurant_id: restaurantId });
       return route.fulfill({ json: { plan, digest } });
@@ -911,7 +914,7 @@ test('Super Admin revisa el alcance y confirma el identificador antes de suspend
           plan,
           stage: 'github',
           attempts: 0,
-          available_at: '2026-12-01T22:00:00Z',
+          available_at: new Date(Date.now() + 60_000).toISOString(),
           updated_at: '2026-12-01T21:53:00Z',
           busy: false,
           error_code: null,
@@ -920,11 +923,12 @@ test('Super Admin revisa el alcance y confirma el identificador antes de suspend
     });
   });
   await page.goto('/administration');
+  await page.getByLabel('Restaurante', { exact: true }).selectOption(restaurantId);
+  await page.getByText('Eliminar restaurante', { exact: true }).click();
   const panel = page.getByRole('region', { name: 'Eliminar un restaurante' });
-  await panel.getByLabel('Restaurante que quieres eliminar').selectOption(restaurantId);
   await panel.getByRole('button', { name: 'Revisar recursos' }).click();
   await expect(panel.getByText('owner/test-restaurant', { exact: false })).toBeVisible();
-  expect(operations).toEqual(['removal_preview']);
+  expect(operations.filter((action) => action !== 'removal_list')).toEqual(['removal_preview']);
   const confirm = panel.getByRole('button', { name: 'Confirmar y suspender restaurante' });
   await expect(confirm).toBeDisabled();
   await panel.getByLabel('Escribe test para confirmar').fill('incorrecto');
@@ -935,7 +939,12 @@ test('Super Admin revisa el alcance y confirma el identificador antes de suspend
   await expect(
     panel.getByText('Repositorio y GitHub Pages pendientes', { exact: false }),
   ).toBeVisible();
-  expect(operations).toEqual(['removal_preview', 'removal_start']);
+  await expect(panel.getByRole('timer')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Continuar eliminación' })).toBeDisabled();
+  expect(operations.filter((action) => action !== 'removal_list')).toEqual([
+    'removal_preview',
+    'removal_start',
+  ]);
 });
 
 test('la administración no ofrece eliminación al propietario', async ({ page }) => {
@@ -1087,4 +1096,73 @@ test('El propietario edita Portable Text en el Blog y conserva el formato al gua
   await page.screenshot({ path: test.info().outputPath('editor-blog.png'), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('Administración recupera un borrado parcial de sus checkpoints y usa un selector', async ({
+  page,
+}) => {
+  await mockedWorkspace(page, true);
+  const calls: string[] = [];
+  await page.route('**/functions/v1/platform-admin', async (route) => {
+    const { operation } = route.request().postDataJSON();
+    calls.push(operation);
+    await route.fulfill({
+      json: [
+        {
+          plan: {
+            restaurant_id: b,
+            slug: 'second',
+            name: 'Segundo restaurante',
+            project_id: 'pfixture',
+            dataset: 'production',
+            repository: 'owner/second-fixture',
+            repository_id: '123',
+            domain: 'www.restaurante.example',
+            blocked: null,
+            memberships: 1,
+            invitations: 1,
+          },
+          stage: 'sanity',
+          attempts: 2,
+          available_at: '2020-12-01T22:00:00Z',
+          updated_at: '2020-12-01T22:01:00Z',
+          busy: false,
+          error_code: 'permissions',
+        },
+      ],
+    });
+  });
+  await page.goto('/administration');
+  await expect(page.getByLabel('Restaurante', { exact: true })).toHaveValue(b);
+  await expect(page.getByRole('combobox')).toHaveCount(1);
+  const panel = page.getByRole('region', { name: 'Eliminar un restaurante' });
+  await expect(panel.getByText(/Eliminación parcial/)).toBeVisible();
+  await expect(panel.getByRole('listitem').filter({ hasText: 'Repositorio GitHub' })).toContainText(
+    'Completado',
+  );
+  await expect(panel.getByRole('listitem').filter({ hasText: 'Proyecto Sanity' })).toContainText(
+    'Error',
+  );
+  await expect(panel.getByRole('alert')).toContainText('SANITY_PROVISIONER_TOKEN');
+  await expect(panel.getByRole('button', { name: 'Continuar eliminación' })).toBeEnabled();
+  await page.screenshot({
+    path: test.info().outputPath('administracion-eliminacion.png'),
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({
+    path: test.info().outputPath('administracion-eliminacion-movil.png'),
+    fullPage: true,
+  });
+  await page.getByText('Estado del restaurante', { exact: true }).click();
+  await expect(
+    page.getByText('Restaurante en eliminación. Su estado no se puede cambiar.'),
+  ).toBeVisible();
+  await page.getByLabel('Restaurante', { exact: true }).selectOption(restaurantId);
+  await expect(page.getByText('Eliminación parcial.', { exact: false })).toHaveCount(0);
+  await page.getByText('Gestión de módulos', { exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Blog' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Reservas' })).toHaveCount(0);
+  expect([...new Set(calls)]).toEqual(['removal_list']);
 });

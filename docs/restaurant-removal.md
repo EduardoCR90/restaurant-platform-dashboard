@@ -18,3 +18,13 @@ Usa los secretos de gestión existentes. GitHub exige administración con permis
 Después de completar la limpieza, el slug puede usarse en un alta nueva. El expediente conserva los UUID de las solicitudes retiradas y los identificadores de proyecto y repositorio. Reenviar una solicitud anterior o volver a asociar esos recursos se rechaza. Una nueva alta crea sus propias identidades y credenciales.
 
 Para habilitar el borrado, actualiza exclusivamente `GITHUB_PROVISIONER_TOKEN` en **Supabase → Edge Functions → Secrets** tras autorizar el cambio. Usa una credencial con administración de escritura limitada a los repositorios gestionados cuando el modelo de token lo permita. Un PAT clásico requiere `delete_repo` además de los permisos que ya usa para aprovisionar. Comprueba primero con lecturas que el reemplazo conserva el acceso al template y los repositorios gestionados, y revoca el anterior solo tras verificar sus dependencias. El token de despliegue de Supabase en GitHub Actions es una credencial distinta.
+
+## Diagnóstico y reanudación
+
+El selector de Administración aplica a los cambios sobre un restaurante existente. Si hay una eliminación abierta, se muestra el expediente y sus checkpoints al recargar. El servidor sigue aplicando los siete minutos de seguridad y el bloqueo de reactivación.
+
+En **Supabase → Edge Functions → platform-admin → Logs**, busca `restaurant_removal_failure` para el expediente. El campo `operation` diferencia `sanity_project`, `sanity_permissions`, `sanity_datasets` y `sanity_delete`. `httpStatus` solo se registra cuando el proveedor devolvió un código HTTP. El evento no incluye cabeceras, credenciales ni cuerpos de respuesta.
+
+Revisa el token de organización en **Sanity Manage → organización → API → Tokens**. La credencial de `SANITY_PROVISIONER_TOKEN` debe poder administrar el proyecto exacto y ejecutar su eliminación. La cuenta personal añadida como Administrator, el token editorial Viewer o Editor y el permiso para crear proyectos no sustituyen ese permiso del token. Si el proveedor no expone una opción documentada para concederlo al token actual, consulta a Sanity con el identificador de proyecto, la operación y el código HTTP disponible. Mantén el expediente en su checkpoint.
+
+Si ya se confirmó GitHub, reanuda en Sanity desde el panel. Para un DELETE ambiguo o un recurso inaccesible, revisa el estado oficial antes de reintentar. No des por eliminado un recurso por un 404. Tras el paso final, consulta en tu proveedor DNS el registro exacto del dominio que apuntaba a Pages y retíralo.

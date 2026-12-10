@@ -3,9 +3,12 @@ import { useRestaurant } from '../restaurants/RestaurantProvider';
 import { adminOperation, loadWebsiteDomain, loadWebsiteVersions } from '../../services/platform';
 import { Feedback } from '../../components/Feedback';
 import type { TemplateRelease, WebsiteState } from '../../../shared/platform-contract';
-export function WebsiteVersions() {
+export function WebsiteVersions({
+  target,
+  readOnly = false,
+}: { target?: string; readOnly?: boolean } = {}) {
   const ctx = useRestaurant();
-  const restaurantId = ctx.restaurant?.id;
+  const restaurantId = target ?? ctx.restaurant?.id;
   const [state, setState] = useState<WebsiteState | null>(null);
   const [catalog, setCatalog] = useState<TemplateRelease[]>([]);
   const [domain, setDomain] = useState<Awaited<ReturnType<typeof loadWebsiteDomain>>>(null);
@@ -122,7 +125,7 @@ export function WebsiteVersions() {
         </div>
       )}
       <Feedback error={error} message={message} />
-      {ctx.data?.admin && (
+      {ctx.data?.admin && !readOnly && (
         <>
           <label>
             Versión aprobada del template

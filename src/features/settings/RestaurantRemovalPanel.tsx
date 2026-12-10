@@ -1,10 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Feedback } from '../../components/Feedback';
-import {
-  listRestaurantRemovals,
-  previewRestaurantRemoval,
-  resumeRestaurantRemoval,
-} from '../../services/platform';
+import { previewRestaurantRemoval, resumeRestaurantRemoval } from '../../services/platform';
 import { useRestaurant } from '../restaurants/RestaurantProvider';
 import type { RemovalError, RemovalJob, RemovalPlan } from '../../../shared/restaurant-removal';
 
@@ -33,58 +29,175 @@ const stages = {
 
 function Inventory({ plan }: { plan: RemovalPlan }) {
   return (
-    <dl>
-      <dt>Restaurante</dt>
-      <dd>
-        {plan.name} · {plan.slug}
-      </dd>
-      <dt>Sanity</dt>
-      <dd>
-        {plan.project_id
-          ? `${plan.project_id} · proyecto completo, datasets y tokens`
-          : 'Sin proyecto asociado'}
-      </dd>
-      <dt>GitHub</dt>
-      <dd>
-        {plan.repository
-          ? `${plan.repository} · repositorio y GitHub Pages`
-          : 'Sin repositorio asociado'}
-      </dd>
-      <dt>Supabase</dt>
-      <dd>
-        {plan.memberships} membresías, {plan.invitations} invitaciones, credenciales de integración
-        y registros propios del restaurante.
-      </dd>
+    <dl className="admin-inventory">
+      <div>
+        <dt>Restaurante</dt>
+        <dd>
+          {plan.name} · {plan.slug}
+        </dd>
+      </div>
+      <div>
+        <dt>GitHub y Pages</dt>
+        <dd>{plan.repository ?? 'Sin repositorio asociado'}</dd>
+      </div>
+      <div>
+        <dt>Sanity</dt>
+        <dd>
+          {plan.project_id
+            ? `${plan.project_id} · dataset ${plan.dataset} y credenciales del proyecto`
+            : 'Sin proyecto asociado'}
+        </dd>
+      </div>
+      <div>
+        <dt>Supabase</dt>
+        <dd>
+          {plan.memberships} membresías, {plan.invitations} invitaciones, credenciales y registros
+          del restaurante. Se conservan las cuentas y la auditoría.
+        </dd>
+      </div>
       {plan.domain && (
-        <>
+        <div>
           <dt>Dominio</dt>
-          <dd>
-            {plan.domain} · Se desvincula en la plataforma. Los DNS se gestionan en el registrador.
-          </dd>
-        </>
+          <dd>{plan.domain}</dd>
+        </div>
       )}
     </dl>
   );
 }
 
-export function RestaurantRemovalPanel() {
+function removalError(job: RemovalJob) {
+  const { stage, error_code: code, plan } = job;
+  if (!code) return '';
+  const provider = stage === 'github' ? 'GitHub' : stage === 'sanity' ? 'Sanity' : 'Supabase';
+  const resource =
+    stage === 'github' ? plan.repository : stage === 'sanity' ? plan.project_id : plan.slug;
+  if (code === 'permissions' && stage === 'sanity')
+    return `Sanity no autorizó la comprobación de permisos o el borrado del proyecto ${resource}. Revisa con el administrador de la organización que SANITY_PROVISIONER_TOKEN sea válido para ese proyecto y tenga permiso de administración y eliminación del proyecto. Después, continúa desde este paso.`;
+  if (code === 'permissions' && stage === 'github')
+    return `GitHub no autorizó la comprobación o el borrado de ${resource}. Revisa que GITHUB_PROVISIONER_TOKEN tenga administración de escritura; un PAT clásico requiere delete_repo. Después, continúa desde este paso.`;
+  return `${provider} · ${resource ?? plan.slug}. ${errors[code]}`;
+}
+
+function Timeline({ job, remaining }: { job: RemovalJob; remaining: number }) {
+  const index = ['github', 'sanity', 'database', 'completed'].indexOf(job.stage);
+  const external = (step: number, exists: boolean) => {
+    if (!exists) return 'No aplica';
+    if (step < index) return 'Completado';
+    if (step > index || remaining > 0) return 'Pendiente';
+    if (job.error_code === 'ownership' || job.error_code === 'unverified')
+      return 'Requiere intervención manual';
+    if (job.error_code) return 'Error';
+    return job.busy ? 'En curso' : 'Pendiente';
+  };
+  const time = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
+  const steps = [
+    {
+      label: 'Verificación de recursos y permisos',
+      status: 'Completado',
+      detail: 'El servidor verificó el inventario antes de suspender el restaurante.',
+    },
+    { label: 'Suspensión del restaurante', status: 'Completado' },
+    {
+      label: 'Periodo de seguridad',
+      status: remaining > 0 ? 'En curso' : 'Completado',
+      detail:
+        remaining > 0
+          ? 'Tiempo para que finalicen las peticiones que ya estaban en curso.'
+          : undefined,
+    },
+    {
+      label: 'Repositorio GitHub y GitHub Pages',
+      status: external(0, !!job.plan.repository),
+      detail: job.plan.repository,
+    },
+    {
+      label: 'Proyecto Sanity',
+      status: external(1, !!job.plan.project_id),
+      detail: job.plan.project_id,
+    },
+    { label: 'Limpieza de Supabase', status: external(2, true) },
+    ...(job.plan.domain
+      ? [
+          {
+            label: 'DNS del dominio',
+            status: index === 3 ? 'Requiere intervención manual' : 'Pendiente',
+            detail:
+              index === 3
+                ? `Retira en tu proveedor DNS el registro que apunta a GitHub Pages para ${job.plan.domain}.`
+                : job.plan.domain,
+          },
+        ]
+      : []),
+  ];
+  return (
+    <ol className="removal-timeline">
+      {steps.map((step, i) => (
+        <li key={step.label}>
+          <span className="timeline-number" aria-hidden="true">
+            {i + 1}
+          </span>
+          <div>
+            <strong>{step.label}</strong>
+            {step.detail && <p>{step.detail}</p>}
+          </div>
+          <span
+            className="admin-badge"
+            data-tone={
+              step.status === 'Completado'
+                ? 'success'
+                : ['Error', 'En curso', 'Requiere intervención manual'].includes(step.status)
+                  ? 'attention'
+                  : undefined
+            }
+          >
+            {step.status}
+            {i === 2 && remaining > 0 && (
+              <>
+                {' '}
+                ·{' '}
+                <span role="timer" aria-label="Tiempo de espera restante">
+                  {time}
+                </span>
+              </>
+            )}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function RestaurantRemovalPanel({
+  target,
+  current,
+  onJob,
+}: {
+  target: string;
+  current?: RemovalJob;
+  onJob: (value: RemovalJob) => void;
+}) {
   const ctx = useRestaurant();
-  const [target, setTarget] = useState('');
   const [preview, setPreview] = useState<{ plan: RemovalPlan; digest: string } | null>(null);
-  const [jobs, setJobs] = useState<RemovalJob[]>([]);
   const [confirmation, setConfirmation] = useState('');
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [clock, setClock] = useState(() => Date.now());
+  const available = current ? new Date(current.available_at).getTime() : 0;
+  const remaining =
+    current?.attempts === 0 ? Math.max(0, Math.ceil((available - clock) / 1000)) : 0;
+  const [resuming, setResuming] = useState(false);
+  useEffect(() => {
+    if (available <= Date.now()) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setClock(now);
+      if (now >= available) window.clearInterval(timer);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [available]);
   if (!ctx.data?.admin) return null;
-  const current = jobs.find((job) => job.plan.restaurant_id === target);
-  function remember(job: RemovalJob) {
-    setJobs((items) => [
-      job,
-      ...items.filter((item) => item.plan.restaurant_id !== job.plan.restaurant_id),
-    ]);
-  }
   async function run(action: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -104,7 +217,7 @@ export function RestaurantRemovalPanel() {
       operation: 'removal_preview',
       payload: { restaurant_id: target },
     });
-    if ('job' in result) remember(result.job);
+    if ('job' in result) onJob(result.job);
     else setPreview(result);
   }
   async function start() {
@@ -119,69 +232,41 @@ export function RestaurantRemovalPanel() {
       },
     });
     if ('job' in result) {
-      remember(result.job);
+      onJob(result.job);
       setPreview(null);
       setMessage('Restaurante suspendido. Podrás continuar tras el plazo de seguridad indicado.');
       await ctx.reload();
     }
   }
   async function resume() {
-    const job = await resumeRestaurantRemoval(target);
-    remember(job);
-    if (job.stage === 'completed') await ctx.reload();
+    setResuming(true);
+    try {
+      const job = await resumeRestaurantRemoval(target);
+      onJob(job);
+      if (job.stage === 'completed') await ctx.reload();
+    } finally {
+      setResuming(false);
+    }
   }
   return (
-    <section aria-labelledby="restaurant-removal-title">
-      <h2 id="restaurant-removal-title">Eliminar un restaurante</h2>
-      <p>La eliminación es irreversible. Revisa la propiedad de los recursos antes de confirmar.</p>
-      <label htmlFor="removal-target">Restaurante que quieres eliminar</label>
-      <select
-        id="removal-target"
-        value={target}
-        disabled={busy}
-        onChange={(event) => {
-          setTarget(event.target.value);
-          setPreview(null);
-          setConfirmation('');
-          setAcknowledged(false);
-          setError('');
-          setMessage('');
-        }}
-      >
-        <option value="">Selecciona un restaurante</option>
-        {ctx.data.restaurants.map((r) => (
-          <option value={r.id} key={r.id}>
-            {r.name} · {r.slug}
-          </option>
-        ))}
-        {jobs
-          .filter((job) => !ctx.data?.restaurants.some((r) => r.id === job.plan.restaurant_id))
-          .map((job) => (
-            <option value={job.plan.restaurant_id} key={job.plan.restaurant_id}>
-              {job.plan.slug} · {stages[job.stage]}
-            </option>
-          ))}
-      </select>
-      <button type="button" disabled={!target || busy} onClick={() => void run(review)}>
-        Revisar recursos
-      </button>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() =>
-          void run(async () => {
-            const records = await listRestaurantRemovals();
-            setJobs(records);
-            setMessage(
-              records.length
-                ? 'Se han actualizado los estados de eliminación.'
-                : 'No hay eliminaciones registradas.',
-            );
-          })
-        }
-      >
-        Consultar eliminaciones recientes
-      </button>
+    <section aria-label="Eliminar un restaurante">
+      {!current && (
+        <p>
+          La eliminación es irreversible. Revisa la propiedad de los recursos antes de confirmar.
+        </p>
+      )}
+      <div className="button-row">
+        {!current && (
+          <button type="button" disabled={busy} onClick={() => void run(review)}>
+            Revisar recursos
+          </button>
+        )}
+        {current && current.stage !== 'completed' && (
+          <button type="button" disabled={busy} onClick={() => void run(review)}>
+            Actualizar estado
+          </button>
+        )}
+      </div>
       <Feedback error={error} message={message} />
       {preview && !current && (
         <div>
@@ -221,27 +306,54 @@ export function RestaurantRemovalPanel() {
         </div>
       )}
       {current && (
-        <div>
-          <p role="status">
-            {stages[current.stage]} · Intentos {current.attempts}
-          </p>
-          <Inventory plan={current.plan} />
-          {current.error_code && <p role="alert">{errors[current.error_code]}</p>}
+        <div className="removal-job">
+          <h3 role="status">{stages[current.stage]}</h3>
+          <p>Intentos registrados: {current.attempts}</p>
+          {current.stage !== 'completed' &&
+            current.plan.repository &&
+            current.stage !== 'github' && (
+              <p className="removal-notice">
+                Eliminación parcial. El repositorio y GitHub Pages ya se eliminaron. El restaurante
+                sigue suspendido.
+              </p>
+            )}
+          <Timeline job={current} remaining={remaining} />
+          {resuming && <p role="status">Solicitando la continuación al servidor…</p>}
+          {current.error_code && (
+            <p role="alert" className="removal-notice">
+              {removalError(current)}
+            </p>
+          )}
           {current.stage !== 'completed' && (
             <>
-              <p>Disponible desde {new Date(current.available_at).toLocaleString('es-ES')}.</p>
               {current.busy && (
-                <p>Hay un intento en curso. Consulta el estado antes de reanudar.</p>
+                <p>Hay un intento en curso. Actualiza el estado antes de reanudar.</p>
+              )}
+              {['ownership', 'unverified'].includes(current.error_code ?? '') && (
+                <p>
+                  Verifica la identidad y el estado del recurso en la consola del proveedor antes de
+                  volver a actuar.
+                </p>
               )}
               <button
                 type="button"
-                disabled={busy || current.error_code === 'ownership'}
+                className="primary"
+                disabled={
+                  busy ||
+                  current.busy ||
+                  remaining > 0 ||
+                  ['ownership', 'unverified'].includes(current.error_code ?? '')
+                }
                 onClick={() => void run(resume)}
               >
                 Continuar eliminación
               </button>
             </>
           )}
+          <details className="removal-inventory">
+            <summary>Ver inventario del expediente</summary>
+            <Inventory plan={current.plan} />
+          </details>
         </div>
       )}
     </section>

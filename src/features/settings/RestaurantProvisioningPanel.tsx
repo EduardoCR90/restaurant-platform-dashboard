@@ -86,7 +86,9 @@ const domainLabels = {
   unavailable: 'No se pudo consultar GitHub Pages. Vuelve a verificar.',
 };
 
-export function RestaurantProvisioningPanel() {
+export function RestaurantProvisioningPanel({
+  onJobs,
+}: { onJobs?: (jobs: RestaurantProvisioningJob[]) => void } = {}) {
   const workspace = useRestaurant();
   const [releases, setReleases] = useState<TemplateRelease[]>([]);
   const [jobs, setJobs] = useState<RestaurantProvisioningJob[]>([]);
@@ -124,6 +126,10 @@ export function RestaurantProvisioningPanel() {
     () => jobs.find((job) => job.request_id === selected) || null,
     [jobs, selected],
   );
+
+  useEffect(() => {
+    onJobs?.(jobs);
+  }, [jobs, onJobs]);
 
   const replaceJob = useCallback((job: RestaurantProvisioningJob) => {
     setJobs((items) => [job, ...items.filter((item) => item.request_id !== job.request_id)]);

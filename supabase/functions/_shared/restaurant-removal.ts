@@ -23,10 +23,20 @@ type Args = {
   outcome?: string;
 };
 
+type ProviderStep =
+  | 'github_repository'
+  | 'github_delete'
+  | 'sanity_project'
+  | 'sanity_permissions'
+  | 'sanity_datasets'
+  | 'sanity_delete';
+
 export class RemovalFailure extends Error {
   constructor(
     readonly code: RemovalError,
     readonly delay: number | null = null,
+    readonly step?: ProviderStep,
+    readonly status?: number,
   ) {
     super(code);
   }
@@ -43,7 +53,8 @@ export function restaurantRemovalProviders(
     return value;
   }
 
-  async function request(url: string, token: string, method: 'GET' | 'DELETE', github = false) {
+  async function request(url: string, token: string, method: 'GET' | 'DELETE', step: ProviderStep) {
+    const github = step.startsWith('github_');
     return provisioningBackoff(
       async () => {
         let response: Response;
@@ -59,19 +70,34 @@ export function restaurantRemovalProviders(
             },
           });
         } catch {
-          throw new RemovalFailure('temporary', method === 'GET' ? 0 : null);
+          throw new RemovalFailure(
+            method === 'GET' ? 'temporary' : 'unverified',
+            method === 'GET' ? 0 : null,
+            step,
+          );
         }
-        if (response.status === 404) throw new RemovalFailure('unverified');
+        if (response.status === 404)
+          throw new RemovalFailure('unverified', null, step, response.status);
         if (
           response.status === 429 ||
           (github && response.status === 403 && response.headers.has('retry-after'))
         )
-          throw new RemovalFailure('temporary', retryAfterMs(response.headers.get('retry-after')));
+          throw new RemovalFailure(
+            'temporary',
+            retryAfterMs(response.headers.get('retry-after')),
+            step,
+            response.status,
+          );
         if (response.status === 401 || response.status === 403)
-          throw new RemovalFailure('permissions');
+          throw new RemovalFailure('permissions', null, step, response.status);
         if (response.status >= 500 || response.status === 408)
-          throw new RemovalFailure('temporary', method === 'GET' ? 0 : null);
-        if (!response.ok) throw new RemovalFailure('provider');
+          throw new RemovalFailure(
+            method === 'GET' ? 'temporary' : 'unverified',
+            method === 'GET' ? 0 : null,
+            step,
+            response.status,
+          );
+        if (!response.ok) throw new RemovalFailure('provider', null, step, response.status);
         return response;
       },
       (error) => (error instanceof RemovalFailure ? error.delay : null),
@@ -101,7 +127,7 @@ export function restaurantRemovalProviders(
     const token = required('GITHUB_PROVISIONER_TOKEN');
     const url =
       'https://api.github.com/repos/' + repository.split('/').map(encodeURIComponent).join('/');
-    const response = await request(url, token, 'GET', true);
+    const response = await request(url, token, 'GET', 'github_repository');
     const parsed = z
       .object({
         id: z.union([z.number().int().positive(), z.string()]),
@@ -122,8 +148,8 @@ export function restaurantRemovalProviders(
       scopes.trim() &&
       !scopes.split(',').some((scope) => scope.trim() === 'delete_repo')
     )
-      throw new RemovalFailure('permissions');
-    if (remove && (await request(url, token, 'DELETE', true)).status !== 204)
+      throw new RemovalFailure('permissions', null, 'github_repository');
+    if (remove && (await request(url, token, 'DELETE', 'github_delete')).status !== 204)
       throw new RemovalFailure('unverified');
   }
 
@@ -136,7 +162,11 @@ export function restaurantRemovalProviders(
     const url = 'https://api.sanity.io/v2021-06-07/projects/' + encodeURIComponent(projectId);
     const parsed = z
       .object({ id: z.string(), organizationId: z.string() })
-      .safeParse(await readJson(await request(url + '?includeMembers=false', token, 'GET')));
+      .safeParse(
+        await readJson(
+          await request(url + '?includeMembers=false', token, 'GET', 'sanity_project'),
+        ),
+      );
     if (
       !parsed.success ||
       parsed.data.id !== projectId ||
@@ -145,22 +175,39 @@ export function restaurantRemovalProviders(
       throw new RemovalFailure('ownership');
     const permissions = z
       .array(z.string())
-      .safeParse(await readJson(await request(url + '/permissions', token, 'GET')));
+      .safeParse(
+        await readJson(await request(url + '/permissions', token, 'GET', 'sanity_permissions')),
+      );
     if (!permissions.success || !permissions.data.includes('manageProject'))
-      throw new RemovalFailure('permissions');
+      throw new RemovalFailure('permissions', null, 'sanity_permissions');
     const datasets = z
       .array(z.object({ name: z.string() }))
-      .safeParse(await readJson(await request(url + '/datasets', token, 'GET')));
+      .safeParse(await readJson(await request(url + '/datasets', token, 'GET', 'sanity_datasets')));
     if (!datasets.success || datasets.data.length !== 1 || datasets.data[0].name !== plan.dataset)
       throw new RemovalFailure('ownership');
     if (remove) {
-      const result = await readJson(await request(url, token, 'DELETE'));
+      const response = await request(url, token, 'DELETE', 'sanity_delete');
+      const result = await readJson(response).catch(() => null);
       if (!z.object({ deleted: z.literal(true) }).safeParse(result).success)
-        throw new RemovalFailure('unverified');
+        throw new RemovalFailure('unverified', null, 'sanity_delete', response.status);
     }
   }
 
   return { githubRepository, sanityProject };
+}
+
+function reportRemovalFailure(target: string, stage: string, error: unknown) {
+  const failure = error instanceof RemovalFailure ? error : null;
+  console.warn(
+    JSON.stringify({
+      event: 'restaurant_removal_failure',
+      restaurantId: target,
+      stage,
+      code: failure?.code ?? 'provider',
+      operation: failure?.step ?? null,
+      httpStatus: failure?.status ?? null,
+    }),
+  );
 }
 
 export async function executeRestaurantRemoval(
@@ -190,6 +237,7 @@ export async function executeRestaurantRemoval(
       if (preview.plan.repository) await providers.githubRepository(preview.plan, false);
       if (preview.plan.project_id) await providers.sanityProject(preview.plan, false);
     } catch (error) {
+      reportRemovalFailure(target, 'verification', error);
       const code = error instanceof RemovalFailure ? error.code : 'provider';
       throw new HttpError(
         409,
@@ -226,6 +274,7 @@ export async function executeRestaurantRemoval(
     return job;
   } catch (error) {
     const outcome = error instanceof RemovalFailure ? error.code : 'database';
+    reportRemovalFailure(target, job.stage, error);
     return removalJob.parse(await rpc('fail', { target, lease, outcome }));
   }
 }

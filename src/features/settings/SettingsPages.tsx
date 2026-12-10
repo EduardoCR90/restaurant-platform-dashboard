@@ -4,11 +4,9 @@ import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useRestaurant } from '../restaurants/RestaurantProvider';
 import { useAuth } from '../auth/AuthProvider';
-import { updateName, updateProfile, supabase, adminOperation } from '../../services/platform';
+import { updateName, updateProfile, supabase } from '../../services/platform';
 import { Feedback } from '../../components/Feedback';
-import { adminRequest, roles, moduleKeys } from '../../../shared/access';
-import { RestaurantRemovalPanel } from './RestaurantRemovalPanel';
-import { RestaurantProvisioningPanel } from './RestaurantProvisioningPanel';
+export { AdminPage } from './AdminPage';
 export function SettingsPage() {
   const ctx = useRestaurant();
   const [name, setName] = useState(ctx.restaurant?.name || '');
@@ -119,143 +117,6 @@ export function ProfilePage() {
       <button className="logout" onClick={() => void supabase.auth.signOut()}>
         Cerrar sesión
       </button>
-    </>
-  );
-}
-type AdminField = { name: string; label: string; options?: readonly string[] };
-const adminFields: Record<string, AdminField[]> = {
-  module_activation: [
-    { name: 'restaurant_id', label: 'UUID del restaurante' },
-    { name: 'module_key', label: 'Módulo', options: moduleKeys },
-    { name: 'enabled', label: 'Activo', options: ['true', 'false'] },
-  ],
-  restaurant: [
-    { name: 'name', label: 'Nombre' },
-    { name: 'slug', label: 'Slug' },
-    { name: 'status', label: 'Estado', options: ['pending', 'active', 'suspended'] },
-  ],
-  membership: [
-    { name: 'restaurant_id', label: 'UUID del restaurante' },
-    { name: 'user_id', label: 'UUID del usuario' },
-    { name: 'role', label: 'Rol', options: roles },
-    { name: 'status', label: 'Estado', options: ['active', 'invited', 'suspended'] },
-  ],
-  entitlement: [
-    { name: 'restaurant_id', label: 'UUID del restaurante' },
-    { name: 'module_key', label: 'Módulo', options: moduleKeys },
-    { name: 'granted', label: 'Contratado', options: ['true', 'false'] },
-  ],
-  integration: [
-    { name: 'restaurant_id', label: 'UUID del restaurante' },
-    { name: 'project_id', label: 'Sanity Project ID' },
-    { name: 'dataset', label: 'Sanity Dataset' },
-  ],
-  restaurant_status: [
-    { name: 'restaurant_id', label: 'UUID del restaurante' },
-    { name: 'status', label: 'Estado', options: ['pending', 'active', 'suspended'] },
-  ],
-  user_status: [
-    { name: 'user_id', label: 'UUID del usuario' },
-    { name: 'status', label: 'Estado', options: ['active', 'suspended'] },
-  ],
-  invite: [
-    { name: 'restaurant_id', label: 'UUID del restaurante' },
-    { name: 'email', label: 'Email real del invitado' },
-    { name: 'role', label: 'Rol', options: roles },
-  ],
-};
-export function AdminPage() {
-  const ctx = useRestaurant();
-  const [operation, setOperation] = useState('restaurant');
-  const [values, setValues] = useState<Record<string, string>>({});
-  const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState(false);
-  if (!ctx.data?.admin) return <p role="alert">Requiere Super Admin.</p>;
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setError('');
-    setMessage('');
-    setBusy(true);
-    try {
-      const payload = {
-        ...values,
-        ...(operation === 'entitlement' ? { granted: values.granted === 'true' } : {}),
-        ...(operation === 'module_activation' ? { enabled: values.enabled === 'true' } : {}),
-      };
-      const input = adminRequest.parse({ operation, payload });
-      await adminOperation(input);
-      await ctx.reload();
-      setMessage('Operación completada y registrada.');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudo completar');
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <>
-      <p className="eyebrow">Super Admin · Administración de plataforma</p>
-      <h1>Una base común.</h1>
-      <p className="lede">
-        Operaciones privilegiadas. Los restaurantes no pueden concederse módulos o privilegios
-        globales.
-      </p>
-      <div className="content-list">
-        {ctx.data.restaurants.map((r) => (
-          <div key={r.id}>
-            <strong>{r.name}</strong>
-            <small>
-              {r.id} · {r.status}
-            </small>
-          </div>
-        ))}
-      </div>
-      <RestaurantProvisioningPanel />
-      <RestaurantRemovalPanel />
-      <form className="narrow-form" onSubmit={submit}>
-        <label>
-          Operación
-          <select
-            value={operation}
-            onChange={(e) => {
-              setOperation(e.target.value);
-              setValues({});
-            }}
-          >
-            {Object.keys(adminFields).map((key) => (
-              <option key={key}>{key}</option>
-            ))}
-          </select>
-        </label>
-        {adminFields[operation].map((field) => (
-          <label key={field.name}>
-            {field.label}
-            {field.options ? (
-              <select
-                required
-                value={values[field.name] || ''}
-                onChange={(e) => setValues({ ...values, [field.name]: e.target.value })}
-              >
-                <option value="">Selecciona</option>
-                {field.options.map((option) => (
-                  <option key={option}>{option}</option>
-                ))}
-              </select>
-            ) : (
-              <input
-                required
-                value={values[field.name] || ''}
-                onChange={(e) => setValues({ ...values, [field.name]: e.target.value })}
-              />
-            )}
-          </label>
-        ))}
-        <Feedback error={error} message={message} />
-        <button className="primary" disabled={busy}>
-          Ejecutar operación privilegiada
-        </button>
-      </form>
     </>
   );
 }
