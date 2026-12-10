@@ -468,18 +468,42 @@ describe('eliminación SQL sobre fixtures aislados', () => {
       remove('advance', restaurant, [null, null, first.lease, 'github']),
     ).resolves.toMatchObject({ stage: 'sanity' });
     await remove('fail', restaurant, [null, null, first.lease, 'permissions']);
-    const second = (await remove('claim', restaurant)) as { lease: string };
-    expect(second).toMatchObject({ job: { stage: 'sanity', attempts: 2 } });
-    await expect(
-      remove('advance', restaurant, [null, null, first.lease, 'sanity']),
-    ).rejects.toThrow(/lease/);
-    await remove('advance', restaurant, [null, null, second.lease, 'sanity']);
-    await expect(
-      remove('advance', restaurant, [null, null, second.lease, 'database']),
-    ).resolves.toMatchObject({ stage: 'completed' });
-    await expect(
-      remove('advance', restaurant, [null, null, second.lease, 'database']),
-    ).resolves.toMatchObject({ stage: 'completed' });
+    const [{ checkpoint }] = (
+      await db.query<{ checkpoint: string }>(
+        'select updated_at::text as checkpoint from app_private.restaurant_removals where restaurant_id=$1',
+        [restaurant],
+      )
+    ).rows;
+    const reconciliation = await readFile('ops/reconcile-manual-sanity-removal.sql', 'utf8');
+    const reconcile = (project: string, checkpointValue = checkpoint, unauthorized = false) =>
+      db.transaction(async (tx) => {
+        if (unauthorized) await tx.exec('set local role authenticated');
+        await tx.query(
+          `select
+          set_config('codecanario.removal_restaurant_id',$1,true),
+          set_config('codecanario.removal_slug','burger-house',true),
+          set_config('codecanario.removal_project_id',$2,true),
+          set_config('codecanario.removal_checkpoint',$3,true),
+          set_config('codecanario.removal_evidence','sanity_manage_and_provider_inventory',true)`,
+          [restaurant, project, checkpointValue],
+        );
+        await tx.exec(reconciliation);
+      });
+    await expect(reconcile('wrongproject')).rejects.toThrow(/saved checkpoint/);
+    await expect(reconcile('r1234567890abcde', '2000-01-01')).rejects.toThrow(/saved checkpoint/);
+    await expect(reconcile('r1234567890abcde', checkpoint, true)).rejects.toThrow(
+      /database operator/,
+    );
+    await reconcile('r1234567890abcde');
+    expect(
+      (
+        await db.query(
+          `select action from app_private.audit_events
+      where restaurant_id=$1 and action='restaurant_removal_sanity_manual_confirmed_by_operator'`,
+          [restaurant],
+        )
+      ).rows,
+    ).toEqual([{ action: 'restaurant_removal_sanity_manual_confirmed_by_operator' }]);
     expect(
       (
         await db.query('select id from public.restaurants where id=any($1) order by id', [
