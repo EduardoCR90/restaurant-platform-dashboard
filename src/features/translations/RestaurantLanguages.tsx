@@ -6,6 +6,7 @@ import {
   type AdditionalLanguage,
 } from '../../../shared/localization';
 import { editorialTranslations } from '../../services/platform';
+import { TranslationUsage } from './TranslationUsage';
 import { Feedback } from '../../components/Feedback';
 
 const labels = {
@@ -33,6 +34,7 @@ const languageRow = z.object({
 export const languageRows = z.array(languageRow);
 type LocaleRow = z.infer<typeof languageRow>;
 export function RestaurantLanguages({ id }: { id: string }) {
+  const [usageRevision, setUsageRevision] = useState(0);
   const [rows, setRows] = useState<LocaleRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<AdditionalLanguage>();
@@ -75,6 +77,7 @@ export function RestaurantLanguages({ id }: { id: string }) {
       setError(problem instanceof Error ? problem.message : 'No se pudo configurar el idioma.');
     } finally {
       setBusy(undefined);
+      setUsageRevision((revision) => revision + 1);
     }
   }
   return (
@@ -122,6 +125,7 @@ export function RestaurantLanguages({ id }: { id: string }) {
           })}
         </ul>
       )}
+      <TranslationUsage key={id} id={id} revision={usageRevision} />
     </section>
   );
 }

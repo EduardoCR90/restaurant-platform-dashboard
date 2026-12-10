@@ -463,6 +463,7 @@ export function AdminPage() {
             title="Gestión de módulos"
             icon="▦"
             description="Concede acceso y activa las funciones disponibles."
+            lazy
           >
             {!job && !verifying && !jobsError ? (
               <>

@@ -1,3 +1,4 @@
+import { translationUsageSummary } from '../../shared/translation-usage';
 import {
   removalJob,
   removalPreview,
@@ -369,4 +370,10 @@ export async function resumeRestaurantRemoval(restaurantId: string, verifySanity
 
 export async function editorialTranslations(input: Record<string, unknown>) {
   return invoke('translations', input);
+}
+
+export async function fetchTranslationUsage(restaurantId: string) {
+  return translationUsageSummary.parse(
+    await editorialTranslations({ action: 'usage', restaurantId }),
+  );
 }

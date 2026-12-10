@@ -5,6 +5,11 @@ import {
   localizableFields,
   localizedHash,
 } from '../../../shared/localization.ts';
+import {
+  azureFreeCharacterQuota,
+  translationMonthlyLimit,
+  translationUsageTotals,
+} from '../../../shared/translation-usage.ts';
 import { documentId, kindSchema, singletonIds } from '../../../shared/content.ts';
 import { HttpError, type SanityDocument } from '../../../shared/editor-service.ts';
 import { authenticate } from '../_shared/auth.ts';
@@ -18,6 +23,7 @@ const selection = { ...scope, language: z.enum(additionalLanguages) };
 const documents = { ...selection, kind: kindSchema, documentId };
 const requestSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('status'), ...scope }).strict(),
+  z.object({ action: z.literal('usage'), ...scope }).strict(),
   z.object({ action: z.literal('configure'), ...selection, enabled: z.boolean() }).strict(),
   z.object({ action: z.literal('editor'), ...documents }).strict(),
   z
@@ -37,6 +43,26 @@ Deno.serve(
     const { client, user } = await authenticate(request);
     const input = requestSchema.parse(await limitedJson(request));
     const admin = publicationAdmin();
+    if (input.action === 'usage') {
+      const { data: authorized, error: authorizationError } = await client.rpc('is_platform_admin');
+      if (authorizationError || authorized !== true)
+        throw new HttpError(403, 'Solo Super Admin puede consultar el consumo de traducción.');
+      const budget = translationMonthlyLimit(Deno.env.get('AZURE_TRANSLATOR_MONTHLY_LIMIT'));
+      if (!budget.success) throw new HttpError(503, 'El límite de traducción no está disponible.');
+      const { data, error } = await admin.rpc('admin_editorial_translation_usage', {
+        target: input.restaurantId,
+        actor: user.id,
+      });
+      if (error?.code === '42501')
+        throw new HttpError(403, 'Solo Super Admin puede consultar el consumo de traducción.');
+      if (error?.code === 'P0002') throw new HttpError(404, 'Restaurante no disponible.');
+      if (error) throw new HttpError(503, 'No se pudo consultar el consumo de traducción.');
+      return {
+        ...translationUsageTotals.parse(data),
+        azureQuota: azureFreeCharacterQuota,
+        preventiveLimit: budget.data,
+      };
+    }
     const session = translationSession(admin, input.restaurantId, user.id);
     if (input.action === 'configure') {
       const { data, error } = await client.rpc('is_platform_admin');

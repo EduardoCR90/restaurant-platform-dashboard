@@ -8,6 +8,7 @@ import {
   type AdditionalLanguage,
 } from '../../../shared/localization.ts';
 import { translateDocument, type TranslationEngine } from '../../../shared/translation-service.ts';
+import { translationMonthlyLimit } from '../../../shared/translation-usage.ts';
 import { revisionFingerprint } from '../../../shared/publications.ts';
 import { githubManagement, githubProvisioningConfiguration } from './github-management.ts';
 
@@ -57,10 +58,11 @@ export function translationSession(admin: SupabaseClient, target: string, actor:
       await rpc('cache_save', { language, translations }, lease);
     },
     reserve: async (language, characters) => {
-      const budget = Number(Deno.env.get('AZURE_TRANSLATOR_MONTHLY_LIMIT') ?? '1800000');
-      if (!Number.isSafeInteger(budget) || budget < 1 || budget >= 2000000)
-        throw new TranslationError('configuration');
-      return z.boolean().parse(await rpc('reserve', { language, characters, budget }, lease));
+      const budget = translationMonthlyLimit(Deno.env.get('AZURE_TRANSLATOR_MONTHLY_LIMIT'));
+      if (!budget.success) throw new TranslationError('configuration');
+      return z
+        .boolean()
+        .parse(await rpc('reserve', { language, characters, budget: budget.data }, lease));
     },
     translate: (sources, language) =>
       azureTranslator((name) => Deno.env.get(name))(sources, language),

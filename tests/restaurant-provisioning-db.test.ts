@@ -45,6 +45,7 @@ beforeAll(async () => {
     '20261210110529_hybrid_restaurant_removal.sql',
     '20261210114431_restaurant_removal_dns_closure.sql',
     '20261210123708_editorial_localization.sql',
+    '20261210161818_editorial_translation_usage.sql',
   ])
     await db.exec(await readFile(`supabase/migrations/${migration}`, 'utf8'));
   await db.exec(`insert into auth.users values('${admin}','admin@example.com'),('${client}','client@example.com'),('${outsider}','other@example.com');
@@ -771,4 +772,67 @@ describe('editorial translation quotas and authorization', () => {
       (await asUser(outsider, () => db.query('select * from public.restaurant_languages'))).rows,
     ).toEqual([]);
   });
+});
+
+it('reports only the current UTC month, checks the actor and separates tenant usage from the global counter', async () => {
+  const first = id(211);
+  const second = id(212);
+  const empty = id(213);
+  const suspendedAdmin = id(214);
+  await db.query(
+    "insert into public.restaurants(id,name,slug,status) values($1,'First','usage-first','active'),($2,'Second','usage-second','active'),($3,'Empty','usage-empty','active')",
+    [first, second, empty],
+  );
+  await db.query("insert into auth.users values($1,'suspended@example.test')", [suspendedAdmin]);
+  await db.query('insert into app_private.platform_administrators(user_id) values($1)', [
+    suspendedAdmin,
+  ]);
+  await db.query("update public.profiles set status='suspended' where id=$1", [suspendedAdmin]);
+  const {
+    rows: [{ month }],
+  } = await db.query<{ month: string }>(
+    "select date_trunc('month',now() at time zone 'UTC')::date::text as month",
+  );
+  await db.query(
+    `insert into app_private.translation_usage(month,restaurant_id,language,characters)
+       values ($1,$2,'en',1185),($1,$2,'fr',33),($1,$3,'en',90),
+              (($1::date - interval '1 month')::date,$2,'en',9999)`,
+    [month, first, second],
+  );
+  await db.query(
+    `insert into app_private.translation_month_usage values($1, 2000),
+       (($1::date - interval '1 month')::date, 9999)
+       on conflict(month) do update set characters=excluded.characters`,
+    [month],
+  );
+  async function usage(target: string, actor: string) {
+    return (
+      await db.query<{ result: unknown }>(
+        'select public.admin_editorial_translation_usage($1,$2) as result',
+        [target, actor],
+      )
+    ).rows[0].result;
+  }
+  expect(await usage(first, admin)).toEqual({
+    month,
+    restaurantCharacters: 1218,
+    platformCharacters: 2000,
+    languages: [
+      { language: 'en', characters: 1185 },
+      { language: 'fr', characters: 33 },
+    ],
+  });
+  expect(await usage(second, admin)).toMatchObject({
+    restaurantCharacters: 90,
+    languages: [{ language: 'en', characters: 90 }],
+  });
+  expect(await usage(empty, admin)).toMatchObject({ restaurantCharacters: 0, languages: [] });
+  await expect(usage(first, client)).rejects.toThrow(/Forbidden/);
+  await expect(usage(first, suspendedAdmin)).rejects.toThrow(/Forbidden/);
+  await expect(usage(id(999), admin)).rejects.toThrow(/Restaurant not found/);
+  await expect(asUser(client, () => usage(first, admin))).rejects.toThrow(/permission denied/);
+  await expect(asUser(admin, () => usage(first, admin))).rejects.toThrow(/permission denied/);
+  await expect(
+    asUser(client, () => db.query('select * from app_private.translation_usage')),
+  ).rejects.toThrow(/permission denied/);
 });

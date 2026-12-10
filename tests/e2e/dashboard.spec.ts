@@ -1329,3 +1329,58 @@ test('propietario corrige una traducción desde el editor y conserva el flujo de
   expect(errors).toEqual([]);
   await page.screenshot({ path: 'test-results/localization-editor-mobile.png', fullPage: true });
 });
+
+test('Super Admin consulta el consumo mensual y lo actualiza al traducir y cambiar de restaurante', async ({
+  page,
+}) => {
+  await mockedWorkspace(page, true);
+  await page.route('**/functions/v1/platform-admin', (route) => route.fulfill({ json: [] }));
+  let first = 1185;
+  let configured = false;
+  await page.route('**/functions/v1/translations', async (route) => {
+    const input = route.request().postDataJSON();
+    if (input.action === 'configure') {
+      expect(input.restaurantId).toBe(restaurantId);
+      configured = true;
+      first += 33;
+    }
+    if (input.action === 'usage') {
+      const selected = input.restaurantId === restaurantId;
+      return route.fulfill({
+        json: {
+          month: '2026-12-01',
+          restaurantCharacters: selected ? first : 0,
+          languages: selected ? [{ language: 'en', characters: first }] : [],
+          platformCharacters: first + 2000,
+          azureQuota: 2_000_000,
+          preventiveLimit: 1_800_000,
+        },
+      });
+    }
+    return route.fulfill({
+      json: configured
+        ? [{ language: 'en', enabled: true, state: 'available', error_code: null }]
+        : [],
+    });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/administration');
+  const selector = page.getByLabel('Restaurante', { exact: true });
+  await selector.selectOption(restaurantId);
+  await page.getByText('Gestión de módulos', { exact: true }).click();
+  const usage = page.getByRole('region', { name: 'Consumo de traducción' });
+  await expect(usage).toContainText('diciembre de 2026');
+  await expect(usage).toContainText('Restaurante1.185 caracteres');
+  await expect(usage).toContainText('English1.185 caracteres');
+  await expect(usage).toContainText('Límite preventivo1.800.000 caracteres');
+  await expect(usage.getByRole('progressbar')).toHaveAttribute('max', '2000000');
+  await expect(usage.getByRole('progressbar')).toHaveAttribute('value', '3185');
+  await page.getByRole('button', { name: 'Habilitar English' }).click();
+  await expect(usage).toContainText('Restaurante1.218 caracteres');
+  await expect(usage.getByRole('progressbar')).toHaveAttribute('value', '3218');
+  await selector.selectOption(b);
+  await expect(usage).toContainText('Restaurante0 caracteres');
+  await expect(usage).toContainText('Plataforma3.218 caracteres');
+  await expect(usage.getByText('English', { exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
