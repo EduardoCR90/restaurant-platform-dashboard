@@ -298,6 +298,7 @@ export const documentSchemas = {
     socialImage: image.nullish(),
     name: text.max(120),
     tagline: text,
+    translationProtectedTerms: strings.optional(),
     concept: text,
     address: text,
     email: z.email(),

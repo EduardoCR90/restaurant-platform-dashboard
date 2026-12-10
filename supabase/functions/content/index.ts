@@ -1,4 +1,8 @@
-import { executeContent, HttpError } from '../../../shared/editor-service.ts';
+import {
+  executeContent,
+  HttpError,
+  type ContentDependencies,
+} from '../../../shared/editor-service.ts';
 import { authenticate } from '../_shared/auth.ts';
 import { resolveContentIntegration } from '../_shared/content-authorization.ts';
 import { handler, limitedJson } from '../_shared/http.ts';
@@ -7,6 +11,10 @@ import { observePublication } from '../../../shared/publication-mutation.ts';
 import { publicationAdmin, publicationJournal } from '../_shared/publications.ts';
 import { sanityStore } from '../_shared/sanity.ts';
 import { resolveIntegrationCredential } from '../_shared/integration-credentials.ts';
+import { translationSession, restaurantProtectedTerms } from '../_shared/translation-runner.ts';
+import { documentTranslations } from '../../../shared/localization.ts';
+import { translateDocument } from '../../../shared/translation-service.ts';
+import { TranslationError } from '../../../shared/azure-translator.ts';
 import { githubManagement, githubProvisioningConfiguration } from '../_shared/github-management.ts';
 Deno.serve(
   handler(async (request) => {
@@ -15,7 +23,7 @@ Deno.serve(
     let designPermission: boolean | undefined;
     let publicationId: string | undefined;
     const admin = publicationAdmin();
-    const result = await executeContent(input, {
+    const dependencies: ContentDependencies = {
       canManageDesign: async () => {
         if (designPermission !== undefined) return designPermission;
         const { data, error } = await client.rpc('is_platform_admin');
@@ -132,7 +140,77 @@ Deno.serve(
         }
         return store;
       },
-    });
+    };
+    let result: unknown;
+    if (input.action === 'publish' || input.action === 'restore') {
+      const store = await dependencies.authorize(input.restaurantId);
+      const session = translationSession(admin, input.restaurantId, user.id);
+      result = await session.locked(async (lease) => {
+        const marker = await store.query<{ enabledLanguages?: string[] } | null>(
+          '*[_id=="restaurant-localization"][0]{enabledLanguages}',
+          {},
+        );
+        const active = (await session.list()).filter(
+          (row) => row.enabled && marker?.enabledLanguages?.includes(row.language),
+        );
+        const preparePublication: ContentDependencies['preparePublication'] = async (
+          kind,
+          document,
+          previous,
+        ) => {
+          if (
+            kind === 'page' &&
+            active.some(
+              (row) =>
+                row.language === (document.slug as { current?: string } | undefined)?.current,
+            )
+          )
+            throw new HttpError(409, 'El slug coincide con el prefijo de un idioma habilitado.');
+          const existing = new Map(
+            documentTranslations(previous?.translations).map((item) => [item.language, item]),
+          );
+          for (const draft of documentTranslations(document.translations)) {
+            const published = existing.get(draft.language);
+            if (!published) {
+              existing.set(draft.language, draft);
+              continue;
+            }
+            const fields = new Map(published.fields.map((field) => [field.path, field]));
+            for (const field of draft.fields) {
+              if (field.origin === 'manual' || !fields.has(field.path))
+                fields.set(field.path, field);
+            }
+            existing.set(draft.language, { ...published, fields: [...fields.values()] });
+          }
+          let translations = [...existing.values()];
+          if (!active.length) return translations.length ? { translations } : {};
+          try {
+            const terms = await restaurantProtectedTerms(store);
+            for (const row of active)
+              translations = await translateDocument(
+                { ...document, translations },
+                kind,
+                row.language,
+                session.engine(lease),
+                terms,
+              );
+            return { translations };
+          } catch (error) {
+            throw new HttpError(
+              503,
+              error instanceof TranslationError && error.category === 'limit'
+                ? 'Se alcanzó el límite mensual de traducción. El borrador y la web anterior siguen disponibles.'
+                : 'No se pudo completar la traducción. El borrador y la web anterior siguen disponibles.',
+            );
+          }
+        };
+        return executeContent(input, {
+          ...dependencies,
+          authorize: () => Promise.resolve(store),
+          preparePublication,
+        });
+      });
+    } else result = await executeContent(input, dependencies);
     return publicationId ? { ...(result as Record<string, unknown>), publicationId } : result;
   }),
 );

@@ -95,6 +95,15 @@ const expected = {
     'shared/visual.ts',
     'shared/editor-service.ts',
   ],
+  translations: [
+    'supabase/functions/translations/index.ts',
+    'supabase/functions/_shared/auth.ts',
+    'supabase/functions/_shared/translation-runner.ts',
+    'supabase/functions/_shared/managed-editorial-store.ts',
+    'shared/azure-translator.ts',
+    'shared/localization.ts',
+    'shared/translation-service.ts',
+  ],
   'restaurant-provisioning': [
     'supabase/functions/restaurant-provisioning/index.ts',
     'supabase/functions/_shared/auth.ts',
@@ -274,7 +283,7 @@ try {
     );
   }
   assert.deepEqual(requestErrors, []);
-  assert.equal(uploads.size, 6);
+  assert.deepEqual([...uploads.keys()].sort(), Object.keys(expected).sort());
   console.log(
     'Sin contacto con Supabase real, sin despliegue y sin escrituras de contenido o base de datos.',
   );

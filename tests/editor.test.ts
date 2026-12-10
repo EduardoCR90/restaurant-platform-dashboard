@@ -164,6 +164,34 @@ describe('Edición Sanity (API sustituida; nunca producción)', () => {
     expect(f.docs.get('p')?.title).toBe('Una página');
     expect(f.docs.get('drafts.p')).toMatchObject({ title: 'Nuevo', legacy: 'preserve' });
   });
+  it('conserva borrador y publicación si falla la traducción previa', async () => {
+    const f = fakeStore();
+    const published = { ...page, _id: 'p', _type: 'page', _rev: 'pub' };
+    const draft = { ...page, title: 'Nuevo', _id: 'drafts.p', _type: 'page', _rev: 'draft' };
+    f.docs.set('p', published);
+    f.docs.set('drafts.p', draft);
+    await expect(
+      executeContent(
+        {
+          restaurantId,
+          action: 'publish',
+          kind: 'page',
+          id: 'p',
+          publishedRev: 'pub',
+          draftRev: 'draft',
+        },
+        {
+          ...f.deps,
+          preparePublication: async () => {
+            throw new HttpError(503, 'Traductor no disponible');
+          },
+        },
+      ),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(f.mutate).not.toHaveBeenCalled();
+    expect(f.docs.get('p')).toEqual(published);
+    expect(f.docs.get('drafts.p')).toEqual(draft);
+  });
   it('publica en transacción con ambas revisiones y solo elimina borrador', async () => {
     const f = fakeStore();
     f.docs.set('p', { ...page, _id: 'p', _type: 'page', _rev: 'pub' });
