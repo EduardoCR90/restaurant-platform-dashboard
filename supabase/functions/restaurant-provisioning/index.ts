@@ -1,3 +1,4 @@
+import { restaurantAnalytics, runAnalyticsInBackground } from '../_shared/restaurant-analytics.ts';
 import { initializeEditorialContent } from '../../../shared/editorial-seed.ts';
 import { managedEditorialStore } from '../_shared/managed-editorial-store.ts';
 import { seedImages } from '../_shared/editorial-seed-images.ts';
@@ -198,6 +199,9 @@ Deno.serve(
       if (!data) throw new HttpError(404, 'No se encontró el alta');
       const progress = provisioningProgress.parse(data);
       if (!progress.job.invitation_id || !progress.job.restaurant_id) return progress;
+      const analyticsState = await restaurantAnalytics(admin, progress.job.restaurant_id, user.id)
+        .technicalState()
+        .catch(() => undefined);
       const invitation = await admin
         .from('restaurant_invitations')
         .select('status')
@@ -206,6 +210,7 @@ Deno.serve(
         .maybeSingle();
       return provisioningProgress.parse({
         ...progress,
+        analyticsState,
         invitationStatus: invitation.error ? null : (invitation.data?.status ?? null),
       });
     }
@@ -336,7 +341,7 @@ Deno.serve(
       throw new HttpError(401, 'Falta la sesión administrativa');
     const root = new URL(url);
     const child = (name: string) => new URL(`/functions/v1/${name}`, root).href;
-    return runRestaurantProvisioning(claim, input.operation, {
+    const result = await runRestaurantProvisioning(claim, input.operation, {
       readiness: {
         sanity: configuration.sanity.ready,
         astro: configuration.astro,
@@ -439,5 +444,10 @@ Deno.serve(
       },
       store: store(admin, user.id, claim.job.request_id, claim.leaseToken!),
     });
+    if (result.status === 'succeeded' && result.restaurant_id)
+      void runAnalyticsInBackground(
+        restaurantAnalytics(admin, result.restaurant_id, user.id).configure(),
+      );
+    return result;
   }),
 );

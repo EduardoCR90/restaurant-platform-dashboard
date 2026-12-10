@@ -78,12 +78,16 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: supabase functions deploy translations --project-ref wanrzgumoamryuybmopa --use-api --no-verify-jwt --import-map supabase/functions/deno.json
+      - name: Deploy web analytics
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase functions deploy analytics --project-ref wanrzgumoamryuybmopa --use-api --no-verify-jwt --import-map supabase/functions/deno.json
       - name: Record scope of completed commands
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
-          Se completaron los comandos para **content**, **platform-admin**, **publications**, **sanity-provisioning**, **astro-provisioning** **restaurant-provisioning** y **translations** en `wanrzgumoamryuybmopa`.
+          Se completaron los comandos para **content**, **platform-admin**, **publications**, **sanity-provisioning**, **astro-provisioning** **restaurant-provisioning** **translations** y **analytics** en `wanrzgumoamryuybmopa`.
           CLI: `2.122.0`; `verify_jwt=false`; import map: `supabase/functions/deno.json`.
           Las peticiones de usuario verifican la sesión con `auth.getUser`; el aprovisionador exige además Super Admin activo en Edge y SQL. Los informes de Astro exigen OIDC firmado de un workflow main registrado. Las escrituras Sanity admiten `staging` y únicamente la tupla de Salitre configurada explícitamente para `hfa8zkyw/production`; las integraciones nuevas usan credenciales cifradas por proyecto.
           No se ejecutaron bootstrap ni despliegues de webs desde este workflow.
-          Revisa las siete funciones en Supabase y valida el acceso desde el dashboard; el éxito de la CLI no acredita por sí solo el recorrido remoto completo.
+          Revisa las ocho funciones en Supabase y valida el acceso desde el dashboard; el éxito de la CLI no acredita por sí solo el recorrido remoto completo.
           SUMMARY

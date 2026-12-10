@@ -46,6 +46,7 @@ beforeAll(async () => {
     '20261210114431_restaurant_removal_dns_closure.sql',
     '20261210123708_editorial_localization.sql',
     '20261210161818_editorial_translation_usage.sql',
+    '20261210215728_native_web_analytics.sql',
   ])
     await db.exec(await readFile(`supabase/migrations/${migration}`, 'utf8'));
   await db.exec(`insert into auth.users values('${admin}','admin@example.com'),('${client}','client@example.com'),('${outsider}','other@example.com');
@@ -835,4 +836,66 @@ it('reports only the current UTC month, checks the actor and separates tenant us
   await expect(
     asUser(client, () => db.query('select * from app_private.translation_usage')),
   ).rejects.toThrow(/permission denied/);
+});
+
+it('isolates analytics operations, protects private rows and grants one lease per report', async () => {
+  const a = id(220),
+    b = id(221);
+  await db.query(
+    "insert into public.restaurants(id,name,slug,status) values($1,'A','analytics-a','active'),($2,'B','analytics-b','active')",
+    [a, b],
+  );
+  await db.query(
+    "insert into public.restaurant_memberships(restaurant_id,user_id,role,status) values($1,$2,'restaurant_owner','active')",
+    [a, client],
+  );
+  async function analytics(
+    target: string,
+    actor: string,
+    operation: string,
+    days = 0,
+    token?: string,
+    payload = {},
+  ) {
+    return (
+      await db.query<{ result: unknown }>(
+        'select public.restaurant_analytics_operation($1,$2,$3,$4,$5,$6) as result',
+        [target, actor, operation, days, token ?? null, payload],
+      )
+    ).rows[0].result;
+  }
+  expect(await analytics(a, client, 'report_context', 30)).toMatchObject({ state: 'pending' });
+  await expect(analytics(b, client, 'report_context', 30)).rejects.toThrow(/Forbidden/);
+  await expect(
+    analytics(a, client, 'prepare', 0, undefined, { timezone: 'Atlantic/Canary' }),
+  ).rejects.toThrow(/Forbidden/);
+  await expect(analytics(a, client, 'report_context', 1)).rejects.toThrow(/Invalid period/);
+  await expect(asUser(client, () => analytics(a, admin, 'report_context', 30))).rejects.toThrow(
+    /permission denied/,
+  );
+  const lock = String(
+    await analytics(a, admin, 'prepare', 0, undefined, { timezone: 'Atlantic/Canary' }),
+  );
+  expect(
+    await analytics(a, admin, 'prepare', 0, undefined, { timezone: 'Atlantic/Canary' }),
+  ).toBeNull();
+  await analytics(a, admin, 'integration_save', 0, lock, {
+    state: 'ready',
+    property_name: 'properties/123',
+  });
+  await analytics(a, admin, 'release', 0, lock);
+  const reportLease = String(await analytics(a, client, 'report_lock', 30));
+  expect(await analytics(a, client, 'report_lock', 30)).toBeNull();
+  await analytics(a, client, 'report_save', 30, reportLease, { visitors: 1 });
+  await analytics(a, client, 'release', 30, reportLease);
+  expect(await analytics(a, client, 'report_context', 30)).toMatchObject({
+    state: 'ready',
+    fresh: true,
+    cache: { report: { visitors: 1 } },
+  });
+  expect(await analytics(a, client, 'report_lock', 30)).toBeNull();
+  expect(await analytics(b, admin, 'report_context', 30)).toMatchObject({
+    state: 'pending',
+    cache: null,
+  });
 });

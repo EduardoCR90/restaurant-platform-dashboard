@@ -1,0 +1,57 @@
+# Analíticas web
+
+Vista general muestra agregados de GA4 a Super Admin y a los propietarios y
+responsables del restaurante. La función `analytics` valida la sesión y la RPC
+privada comprueba la pertenencia al restaurante. El navegador no decide la
+propiedad. El Measurement ID de la web es público y las credenciales se
+resuelven desde Supabase.
+
+## Alta y mantenimiento
+
+- Configura `GOOGLE_ANALYTICS_CREDENTIALS` y `GOOGLE_ANALYTICS_ACCOUNT_ID` en los
+  secretos de Supabase. Habilita Admin API y Data API en Google Cloud y asigna
+  Editor a la cuenta de servicio en la cuenta GA que contiene las propiedades.
+- El alta intenta preparar Analytics al terminar el aprovisionamiento web. Si
+  la integración requiere revisión, el alta del restaurante puede completarse
+  y Super Admin puede reanudarla en Vista general.
+- En una instancia existente, instala el template v0.8.0 o posterior,
+  confirma su build. Una instancia aprovisionada por la plataforma comienza la
+  configuración tras una publicación aprobada. Si queda pendiente, Super Admin
+  puede pulsar **Preparar o reanudar analítica** desde Vista general. La zona horaria predeterminada es Atlantic/Canary. En el alta
+  de una web existente se puede suministrar la zona IANA del restaurante.
+- El backend comprueba la cuenta, el identificador interno del restaurante,
+  la propiedad y su flujo antes de escribir en Google. Si un POST queda con
+  resultado incierto, el siguiente intento busca el recurso por su identidad
+  exacta y evita repetir la creación si el proveedor aún no puede corroborarla.
+- El dominio verificado actualiza el flujo existente. Suspender un restaurante
+  retira el marcador de medición en el siguiente despliegue. El paso final de
+  la eliminación comprueba la propiedad exclusiva y la manda a la papelera
+  de GA4 antes de limpiar Supabase. Google aplica su plazo de 35 días.
+- Para un resultado incierto, comprueba los recursos en GA4 antes de decidir
+  cómo recuperar el expediente. No renombres propiedades gestionadas.
+
+## Consentimiento e informes
+
+El script se carga solo tras aceptación. Se desactivan la medición mejorada,
+Google Signals y la personalización publicitaria. Cada evento usa un contexto
+con idioma real y ruta conocida u opaca, sin query, fragmento, texto editorial
+ni destino de contacto. Ejemplos de dimensiones registradas
+`content_language` y `content_page`. El selector de cookies revoca el envío y
+borra las cookies de analítica accesibles.
+
+Los informes de 7, 30 y 90 días se almacenan por restaurante durante 45 minutos
+y excluyen el día en curso. El último agregado se conserva ante fallos
+temporales. No se almacenan eventos individuales. Los agregados y dimensiones
+de GA4 pueden tardar entre 24 y 48 horas. Las páginas dinámicas se muestran con
+identificadores opacos para no enviar sus títulos ni rutas editoriales a Google.
+
+En GA4 estándar, Google publica un máximo de 2.000 propiedades por cuenta y
+200.000 tokens Core diarios por propiedad, con 40.000 por hora y 14.000 por
+proyecto y propiedad por hora. La lectura usa dos lotes y un lease por
+restaurante y periodo. Admin API aplica igualmente límites por proyecto y
+usuario. El producto no requiere Analytics 360 ni un servicio de pago. Vigila
+las cuotas del proyecto antes de un alta masiva.
+
+- [Cuotas de Data API](https://developers.google.com/analytics/devguides/reporting/data/v1/quotas)
+- [Cuotas de Admin API](https://developers.google.com/analytics/devguides/config/admin/v1/quotas)
+- [Límites de cuenta](https://support.google.com/analytics/answer/9303323)

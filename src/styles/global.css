@@ -1404,3 +1404,87 @@ select {
   margin-block-start: 0.35rem;
   accent-color: var(--accent);
 }
+
+.web-analytics {
+  margin-block-start: 2rem;
+  padding-block-start: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+.analytics-heading,
+.analytics-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.analytics-heading h2 {
+  margin: 0;
+}
+.analytics-heading select {
+  display: block;
+}
+.analytics-action {
+  justify-content: start;
+}
+.analytics-kpis,
+.analytics-splits {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.8rem;
+}
+.analytics-kpis > div,
+.analytics-splits > section,
+.analytics-timeline {
+  border-top: 1px solid var(--line);
+  padding-block: 0.75rem;
+}
+.analytics-kpis dd {
+  margin: 0.25rem 0;
+  font-size: clamp(1.45rem, 3vw, 2rem);
+}
+.analytics-timeline svg {
+  display: block;
+  width: 100%;
+  max-height: 270px;
+}
+.analytics-gridlines {
+  fill: none;
+  stroke: var(--line);
+}
+.analytics-visitors,
+.analytics-visits {
+  fill: none;
+  stroke: #235b77;
+  stroke-width: 2.5;
+}
+.analytics-visits {
+  stroke: var(--accent);
+  stroke-dasharray: 6 3;
+}
+.analytics-legend span + span {
+  margin-inline-start: 0.8rem;
+}
+.analytics-legend span::before {
+  content: '';
+  display: inline-block;
+  width: 1rem;
+  border-top: 2px solid #235b77;
+  margin-inline-end: 0.3rem;
+  vertical-align: middle;
+}
+.analytics-legend span + span::before {
+  border-color: var(--accent);
+  border-top-style: dashed;
+}
+.web-analytics table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+.web-analytics :is(th, td) {
+  text-align: start;
+  border-bottom: 1px solid var(--line);
+  padding: 0.35rem 0.2rem;
+  overflow-wrap: anywhere;
+}
