@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { useUnsavedChanges } from './UnsavedChanges';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from '../services/platform';
 import { useAuth } from '../features/auth/AuthProvider';
 import { useRestaurant } from '../features/restaurants/RestaurantProvider';
@@ -10,6 +10,7 @@ export function Layout() {
   const auth = useAuth();
   const workspace = useRestaurant();
   const navigate = useNavigate();
+  const administration = useLocation().pathname.replace(/\/$/, '') === '/administration';
   const dialog = useRef<HTMLDialogElement>(null);
   const links = [
     ['/', 'Vista general'],
@@ -85,31 +86,33 @@ export function Layout() {
           >
             Menú
           </button>
-          <div className="restaurant-switch">
-            <label htmlFor="restaurant-switch">Restaurante</label>
-            <select
-              id="restaurant-switch"
-              value={workspace.restaurant?.id || ''}
-              onChange={(e) => {
-                if (e.target.value === workspace.restaurant?.id) return;
-                if (!guard.confirmLeave()) return;
-                guard.setDirty(false);
-                workspace.select(e.target.value);
-                navigate('/');
-              }}
-              disabled={!workspace.data?.restaurants.length}
-            >
-              {!workspace.data?.restaurants.length && (
-                <option value="">Sin restaurante asignado</option>
-              )}
-              {workspace.data?.restaurants.map((r) => (
-                <option value={r.id} key={r.id}>
-                  {r.name}
-                  {r.status !== 'active' ? ` · ${r.status}` : ''}
-                </option>
-              ))}
-            </select>
-          </div>
+          {!administration && (
+            <div className="restaurant-switch">
+              <label htmlFor="restaurant-switch">Restaurante</label>
+              <select
+                id="restaurant-switch"
+                value={workspace.restaurant?.id || ''}
+                onChange={(e) => {
+                  if (e.target.value === workspace.restaurant?.id) return;
+                  if (!guard.confirmLeave()) return;
+                  guard.setDirty(false);
+                  workspace.select(e.target.value);
+                  navigate('/');
+                }}
+                disabled={!workspace.data?.restaurants.length}
+              >
+                {!workspace.data?.restaurants.length && (
+                  <option value="">Sin restaurante asignado</option>
+                )}
+                {workspace.data?.restaurants.map((r) => (
+                  <option value={r.id} key={r.id}>
+                    {r.name}
+                    {r.status !== 'active' ? ` · ${r.status}` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <NavLink to="/profile" className="user-link">
             {auth.profile?.display_name || 'Mi perfil'} <span aria-hidden="true">↗</span>
           </NavLink>
