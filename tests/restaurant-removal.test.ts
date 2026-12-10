@@ -36,6 +36,27 @@ const datasets = () => Response.json([{ name: 'production' }]);
 const unavailable = () => new Response(null, { status: 404 });
 const resume = { operation: 'removal_resume', payload: { restaurant_id: target } };
 const wait = async () => {};
+const verify = { ...resume, operation: 'removal_verify_sanity' };
+const org = () => Response.json({ id: 'fixture-org' });
+const inventory = (...entries: object[]) => Response.json(entries);
+const existingSanity = [
+  project,
+  permissions,
+  datasets,
+  org,
+  () => inventory({ id: plan.project_id, organizationId: 'fixture-org' }),
+  () => Response.json({ result: 1 }),
+];
+const missingProject = () =>
+  Response.json({ message: 'Project with ID "pfixture" not found' }, { status: 404 });
+const missingDataset = () =>
+  Response.json(
+    {
+      error: 'Dataset not found',
+      message: 'Dataset "production" not found for project ID "pfixture"',
+    },
+    { status: 404 },
+  );
 
 describe('identidad del recurso y respuestas de proveedor', () => {
   it('impide borrar un repositorio sustituido por otro con el mismo nombre', async () => {
@@ -54,19 +75,24 @@ describe('identidad del recurso y respuestas de proveedor', () => {
     await expect(
       provider.githubRepository({ ...plan, repository_id: '123' }, true),
     ).rejects.toMatchObject({ code: 'ownership' });
-    await expect(
-      provider.sanityProject({ ...plan, project_id: 'lr4la5n6' }, true),
-    ).rejects.toMatchObject({ code: 'ownership' });
+    await expect(provider.sanityProject({ ...plan, project_id: 'lr4la5n6' })).rejects.toMatchObject(
+      { code: 'ownership' },
+    );
+    await expect(provider.sanityProject({ ...plan, project_id: 'lvtvr3ef' })).rejects.toMatchObject(
+      {
+        code: 'ownership',
+      },
+    );
     expect(fetcher).not.toHaveBeenCalled();
     fetcher.mockResolvedValueOnce(
       Response.json({ id: plan.project_id, organizationId: 'foreign' }),
     );
-    await expect(provider.sanityProject(plan, true)).rejects.toMatchObject({ code: 'ownership' });
+    await expect(provider.sanityProject(plan)).rejects.toMatchObject({ code: 'ownership' });
     fetcher
       .mockResolvedValueOnce(project())
       .mockResolvedValueOnce(permissions())
       .mockResolvedValueOnce(Response.json([{ name: 'production' }, { name: 'shared' }]));
-    await expect(provider.sanityProject(plan, true)).rejects.toMatchObject({ code: 'ownership' });
+    await expect(provider.sanityProject(plan)).rejects.toMatchObject({ code: 'ownership' });
     expect(fetcher.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
   });
 
@@ -104,34 +130,27 @@ describe('identidad del recurso y respuestas de proveedor', () => {
     expect(fetcher.mock.calls.map(([, init]) => init?.method)).toEqual(['GET']);
   });
 
-  it('distingue el rechazo del DELETE en Sanity de la comprobación de permisos', async () => {
-    const denied = new Response('private response', { status: 403 });
+  it('rechaza un 404 genérico y una discrepancia entre inventario y API autenticada', async () => {
     const fetcher = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(project())
-      .mockResolvedValueOnce(permissions())
-      .mockResolvedValueOnce(datasets())
-      .mockResolvedValueOnce(denied)
-      .mockResolvedValueOnce(project())
-      .mockResolvedValueOnce(Response.json(['readProject']));
-    const provider = restaurantRemovalProviders(env, fetcher, wait);
-    await expect(provider.sanityProject(plan, true)).rejects.toMatchObject({
-      code: 'permissions',
-      step: 'sanity_delete',
-      status: 403,
+      .mockResolvedValueOnce(org())
+      .mockResolvedValueOnce(inventory())
+      .mockResolvedValueOnce(Response.json({ message: 'Not Found' }, { status: 404 }))
+      .mockResolvedValueOnce(org())
+      .mockResolvedValueOnce(inventory())
+      .mockResolvedValueOnce(missingProject())
+      .mockResolvedValueOnce(Response.json({ result: 1 }));
+    const providers = restaurantRemovalProviders(env, fetcher, wait);
+    await expect(providers.sanityAbsent(plan)).rejects.toMatchObject({
+      code: 'unverified',
+      step: 'sanity_project',
     });
-    await expect(provider.sanityProject(plan, true)).rejects.toMatchObject({
-      code: 'permissions',
-      step: 'sanity_permissions',
+    await expect(providers.sanityAbsent(plan)).rejects.toMatchObject({
+      code: 'provider',
+      step: 'sanity_content',
+      status: 200,
     });
-    expect(fetcher.mock.calls.map(([, init]) => init?.method)).toEqual([
-      'GET',
-      'GET',
-      'GET',
-      'DELETE',
-      'GET',
-      'GET',
-    ]);
+    expect(fetcher.mock.calls.every(([, options]) => options?.method === 'GET')).toBe(true);
   });
 
   it('respeta Retry-After en un rechazo explícito y solo confirma con 204', async () => {
@@ -159,9 +178,9 @@ describe('eliminación mediante checkpoints', () => {
       error_code: null,
     };
     const rpc = vi.fn<Parameters<typeof executeRestaurantRemoval>[1]['rpc']>(async (op, args) => {
-      if (op === 'preview') return { plan, digest: '1'.repeat(64) };
+      if (op === 'preview') return { job };
       if (op === 'claim') return { job, lease: job.stage === 'completed' ? null : lease };
-      if (op === 'advance')
+      if (op === 'advance' || op === 'record_github' || op === 'confirm_sanity')
         job = {
           ...job,
           stage:
@@ -175,17 +194,14 @@ describe('eliminación mediante checkpoints', () => {
 
   it('comprueba confirmación antes de acceder a proveedor, y el inicio solo previsualiza', async () => {
     const { rpc } = journal();
-    const fetcher = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(gh())
-      .mockResolvedValueOnce(project())
-      .mockResolvedValueOnce(permissions())
-      .mockResolvedValueOnce(datasets());
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(gh());
+    for (const response of existingSanity) fetcher.mockImplementationOnce(async () => response());
     const providers = restaurantRemovalProviders(env, fetcher, wait);
     const start = {
       operation: 'removal_start',
       payload: { restaurant_id: target, digest: '1'.repeat(64), confirmation: 'wrong' },
     };
+    rpc.mockResolvedValueOnce({ plan, digest: '1'.repeat(64) });
     await expect(executeRestaurantRemoval(start, { rpc, providers })).rejects.toMatchObject({
       status: 409,
     });
@@ -208,42 +224,53 @@ describe('eliminación mediante checkpoints', () => {
     expect(fetcher.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
   });
 
-  it('reanuda en Sanity tras fallar su permiso sin repetir GitHub, y termina una sola vez', async () => {
+  it('borra GitHub una vez, espera la intervención y solo avanza tras tres evidencias de ausencia', async () => {
     const { rpc } = journal();
-    const fetcher = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(project())
-      .mockResolvedValueOnce(permissions())
-      .mockResolvedValueOnce(datasets())
-      .mockResolvedValueOnce(gh())
-      .mockResolvedValueOnce(new Response(null, { status: 204 }))
-      .mockResolvedValueOnce(project())
-      .mockResolvedValueOnce(permissions())
-      .mockResolvedValueOnce(datasets())
-      .mockResolvedValueOnce(new Response(null, { status: 403 }))
-      .mockResolvedValueOnce(project())
-      .mockResolvedValueOnce(permissions())
-      .mockResolvedValueOnce(datasets())
-      .mockResolvedValueOnce(Response.json({ deleted: true }));
+    const fetcher = vi.fn<typeof fetch>();
+    for (const response of [
+      ...existingSanity,
+      gh,
+      () => new Response(null, { status: 204 }),
+      org,
+      () => inventory({ id: plan.project_id, organizationId: 'fixture-org' }),
+      org,
+      () => inventory(),
+      missingProject,
+      missingDataset,
+    ]) {
+      fetcher.mockImplementationOnce(async () => response());
+    }
     const providers = restaurantRemovalProviders(env, fetcher, wait);
+    await expect(executeRestaurantRemoval(verify, { rpc, providers })).rejects.toMatchObject({
+      status: 409,
+    });
     await expect(executeRestaurantRemoval(resume, { rpc, providers })).resolves.toMatchObject({
       stage: 'sanity',
-      error_code: 'permissions',
     });
+    const before = fetcher.mock.calls.length;
     await expect(executeRestaurantRemoval(resume, { rpc, providers })).resolves.toMatchObject({
+      stage: 'sanity',
+    });
+    expect(fetcher.mock.calls).toHaveLength(before);
+    await expect(executeRestaurantRemoval(verify, { rpc, providers })).rejects.toMatchObject({
+      status: 409,
+    });
+    await expect(executeRestaurantRemoval(verify, { rpc, providers })).resolves.toMatchObject({
       stage: 'completed',
     });
-    await expect(executeRestaurantRemoval(resume, { rpc, providers })).resolves.toMatchObject({
+    await expect(executeRestaurantRemoval(verify, { rpc, providers })).resolves.toMatchObject({
       stage: 'completed',
     });
     expect(
-      rpc.mock.calls.filter(([op]) => op === 'advance').map(([, args]) => args?.outcome),
-    ).toEqual(['github', 'sanity', 'database']);
+      rpc.mock.calls
+        .map(([op]) => op)
+        .filter((op) => ['record_github', 'confirm_sanity', 'advance'].includes(op)),
+    ).toEqual(['record_github', 'confirm_sanity', 'advance']);
     expect(
-      fetcher.mock.calls.filter(
-        ([url, init]) => String(url).includes('github.com') && init?.method === 'DELETE',
-      ),
-    ).toHaveLength(1);
+      fetcher.mock.calls
+        .filter(([, init]) => init?.method === 'DELETE')
+        .map(([url]) => String(url)),
+    ).toEqual(['https://api.github.com/repos/owner/fixture-restaurant']);
   });
 
   it('no borra GitHub si la credencial Sanity carece de manageProject', async () => {
@@ -258,7 +285,7 @@ describe('eliminación mediante checkpoints', () => {
       error_code: 'permissions',
     });
     expect(fetcher.mock.calls.every(([, options]) => options?.method === 'GET')).toBe(true);
-    expect(rpc.mock.calls.map(([op]) => op)).toEqual(['claim', 'fail']);
+    expect(rpc.mock.calls.map(([op]) => op)).toEqual(['preview', 'claim', 'fail']);
   });
 
   it('retiene la evidencia y no limpia el tenant si el recurso devuelve un 404 opaco', async () => {
@@ -274,7 +301,7 @@ describe('eliminación mediante checkpoints', () => {
       stage: 'github',
       error_code: 'unverified',
     });
-    expect(rpc.mock.calls.map(([op]) => op)).toEqual(['claim', 'fail']);
+    expect(rpc.mock.calls.map(([op]) => op)).toEqual(['preview', 'claim', 'fail']);
     expect(fetcher.mock.calls[0][1]?.method).toBe('GET');
   });
 });

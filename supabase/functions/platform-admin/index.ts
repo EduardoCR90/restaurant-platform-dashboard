@@ -35,15 +35,23 @@ Deno.serve(
       return executeRestaurantRemoval(raw, {
         providers: restaurantRemovalProviders((name) => Deno.env.get(name)),
         async rpc(operation, args = {}) {
-          const { data, error, status } = await admin.rpc('admin_restaurant_removal', {
-            actor: user.id,
-            operation,
-            ...args,
-          });
+          const hybridStep =
+            operation === 'claim' ||
+            operation === 'confirm_sanity' ||
+            operation === 'record_github';
+          const { data, error, status } = hybridStep
+            ? await admin.rpc('admin_restaurant_hybrid_step', { actor: user.id, ...args })
+            : await admin.rpc('admin_restaurant_removal', { actor: user.id, operation, ...args });
+
           if (error || data == null) {
             if (isTemporaryProvisioningDatabaseError(error, status))
               throw new RemovalFailure('database', 0);
-            if (operation === 'advance' || operation === 'fail')
+            if (
+              operation === 'advance' ||
+              operation === 'confirm_sanity' ||
+              operation === 'record_github' ||
+              operation === 'fail'
+            )
               throw new RemovalFailure('database');
             throw new HttpError(
               409,
