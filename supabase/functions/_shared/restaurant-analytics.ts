@@ -108,6 +108,7 @@ export function restaurantAnalytics(db: SupabaseClient, restaurantId: string, ac
           return { state: deployment === 'confirmed' ? 'collecting' : 'deploying' };
       }
       const provider = googleAnalytics(env);
+      const streamOrigin = new URL(site.site_url).origin;
       const store = await managedEditorialStore(db, restaurantId);
       const displayName = label(restaurantId);
       const properties = row.property_name
@@ -146,7 +147,7 @@ export function restaurantAnalytics(db: SupabaseClient, restaurantId: string, ac
           throw new AnalyticsProviderError(409);
         await save({ checkpoint: 'creating_stream' });
         try {
-          stream = await provider.createStream(property.name, displayName, site.site_url);
+          stream = await provider.createStream(property.name, displayName, streamOrigin);
         } catch (error) {
           if (error instanceof AnalyticsProviderError && !error.modificationUncertain)
             await save({ checkpoint: 'property' });
@@ -166,8 +167,8 @@ export function restaurantAnalytics(db: SupabaseClient, restaurantId: string, ac
           stream_name: stream.name,
           measurement_id: stream.webStreamData.measurementId,
         });
-      if (stream.webStreamData.defaultUri.replace(/\/$/, '') !== site.site_url.replace(/\/$/, ''))
-        await provider.updateStream(stream.name, site.site_url);
+      if (stream.webStreamData.defaultUri.replace(/\/$/, '') !== streamOrigin)
+        await provider.updateStream(stream.name, streamOrigin);
       await provider.configurePrivacy(property.name, stream.name);
       await provider.ensureDimensions(property.name);
       const previous = await store.query<{
@@ -412,7 +413,7 @@ export async function syncAnalyticsDomain(
       streams[0].webStreamData.measurementId !== row.measurement_id
     )
       throw new AnalyticsProviderError(409);
-    await provider.updateStream(row.stream_name, setting.site_url);
+    await provider.updateStream(row.stream_name, new URL(setting.site_url).origin);
     await request('domain_saved');
   } catch {
     await request('domain_error');
