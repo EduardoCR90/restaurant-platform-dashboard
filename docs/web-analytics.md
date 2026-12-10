@@ -14,7 +14,7 @@ resuelven desde Supabase.
 - El alta intenta preparar Analytics al terminar el aprovisionamiento web. Si
   la integración requiere revisión, el alta del restaurante puede completarse
   y Super Admin puede reanudarla en Vista general.
-- En una instancia existente, instala el template v0.8.0 o posterior,
+- En una instancia existente, instala el template v0.8.1 o posterior,
   confirma su build. Una instancia aprovisionada por la plataforma comienza la
   configuración tras una publicación aprobada. Si queda pendiente, Super Admin
   puede pulsar **Preparar o reanudar analítica** desde Vista general. La zona horaria predeterminada es Atlantic/Canary. En el alta
@@ -32,12 +32,15 @@ resuelven desde Supabase.
 
 ## Consentimiento e informes
 
-El script se carga solo tras aceptación. Se desactivan la medición mejorada,
-Google Signals y la personalización publicitaria. Cada evento usa un contexto
-con idioma real y ruta conocida u opaca, sin query, fragmento, texto editorial
-ni destino de contacto. Ejemplos de dimensiones registradas
-`content_language` y `content_page`. El selector de cookies revoca el envío y
-borra las cookies de analítica accesibles.
+La web envía eventos al colector de Supabase solo tras la aceptación. El
+colector valida origen, propiedad, evento y campos antes de enviar el
+Measurement Protocol a GA4. El navegador no carga código de Google. Se
+desactivan la medición mejorada, Google Signals y la personalización
+publicitaria. Se envían idioma, ruta conocida u opaca, categoría de dispositivo
+y canal aproximado. El país se incluye solo si el proveedor de red facilita su
+código. El selector de cookies revoca el envío y elimina el identificador de
+sesión y las cookies antiguas de Analytics accesibles. El colector admite
+hasta 600 peticiones por minuto por restaurante.
 
 Los informes de 7, 30 y 90 días se almacenan por restaurante durante 45 minutos
 y excluyen el día en curso. El último agregado se conserva ante fallos
