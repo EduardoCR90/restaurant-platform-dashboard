@@ -1118,6 +1118,16 @@ test('Administración recupera un borrado parcial de sus checkpoints y usa un se
   await page.route('**/functions/v1/platform-admin', async (route) => {
     const { operation } = route.request().postDataJSON();
     calls.push(operation);
+    if (operation === 'removal_verify_sanity') {
+      return route.fulfill({
+        status: 409,
+        json: {
+          error:
+            'Dataset en la API de contenido de Sanity (HTTP 404) no devolvió evidencia válida de la baja.',
+        },
+      });
+    }
+
     await route.fulfill({
       json: [
         {
@@ -1162,6 +1172,9 @@ test('Administración recupera un borrado parcial de sus checkpoints y usa un se
   await expect(
     panel.getByRole('button', { name: 'Verificar eliminación y continuar' }),
   ).toBeEnabled();
+  await panel.getByRole('button', { name: 'Verificar eliminación y continuar' }).click();
+  await expect(page.getByRole('alert')).toHaveText(/Dataset en la API de contenido de Sanity/);
+  await expect(panel.getByText('Eliminación parcial.', { exact: false })).toBeVisible();
   await page.screenshot({
     path: test.info().outputPath('administracion-eliminacion.png'),
     fullPage: true,
@@ -1181,5 +1194,5 @@ test('Administración recupera un borrado parcial de sus checkpoints y usa un se
   await page.getByText('Gestión de módulos', { exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Blog' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Reservas' })).toHaveCount(0);
-  expect([...new Set(calls)]).toEqual(['removal_list']);
+  expect([...new Set(calls)]).toEqual(['removal_list', 'removal_verify_sanity']);
 });
