@@ -237,13 +237,11 @@ export function googleAnalytics(
     async createTransportSecret(streamName: string) {
       if (!/^properties\/[0-9]+\/dataStreams\/[0-9]+$/.test(streamName))
         throw new AnalyticsProviderError(409);
-      return z
-        .object({ secretValue: z.string().min(12) })
-        .parse(
-          await call(adminUrl + 'v1beta/' + streamName + '/measurementProtocolSecrets', 'POST', {
-            displayName: 'CodeCanario private transport',
-          }),
-        ).secretValue;
+      return z.object({ secretValue: z.string().min(12) }).parse(
+        await call(adminUrl + 'v1beta/' + streamName + '/measurementProtocolSecrets', 'POST', {
+          displayName: 'CodeCanario private transport',
+        }),
+      ).secretValue;
     },
     async configurePrivacy(propertyName: string, streamName: string) {
       if (
