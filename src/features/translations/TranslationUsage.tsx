@@ -1,3 +1,4 @@
+import { StatusBanner } from '../../components/StatusBanner';
 import { useEffect, useState } from 'react';
 import { languages, type Language } from '../../../shared/localization';
 import { fetchTranslationUsage } from '../../services/platform';
@@ -53,7 +54,7 @@ export function TranslationUsage({ id, revision }: { id: string; revision: numbe
     <section className="translation-usage" aria-label="Consumo de traducción">
       <h4>Consumo de traducción</h4>
       <Feedback error={error} />
-      {!usage && !error && <p role="status">Consultando consumo…</p>}
+      {!usage && !error && <StatusBanner tone="progress" title="Consultando consumo…" busy />}
       {usage && (
         <>
           <p className="muted">{formatMonth.format(new Date(usage.month + 'T00:00:00Z'))}</p>

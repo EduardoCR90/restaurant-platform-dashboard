@@ -1,22 +1,22 @@
+import { Feedback } from './Feedback';
+
 export function ActionFeedback({
   activity,
   error,
   message,
+  draft = false,
 }: {
   activity: string;
   error: string;
   message: string;
+  draft?: boolean;
 }) {
   return (
-    <div className="action-feedback">
-      <p role="status" aria-live="polite">
-        {activity || message}
-      </p>
-      {error && (
-        <p role="alert" className="editorial-field-error">
-          {error}
-        </p>
-      )}
-    </div>
+    <Feedback
+      activity={activity}
+      error={error}
+      message={message}
+      tone={draft ? 'neutral' : 'success'}
+    />
   );
 }

@@ -1,3 +1,4 @@
+import { StatusBanner } from '../../components/StatusBanner';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { adminRequest, modules, roles, type ModuleKey } from '../../../shared/access';
@@ -148,7 +149,7 @@ function AdminForm({
         ))}
         <button className="primary">{action}</button>
       </fieldset>
-      <Feedback error={error} message={message} />
+      <Feedback error={error} message={message} activity={busy ? 'Guardando…' : undefined} />
     </form>
   );
 }
@@ -227,7 +228,7 @@ function ModuleList({
                   </button>
                 )}
               </div>
-              {working === module.key && <p role="status">Guardando…</p>}
+              {working === module.key && <StatusBanner tone="progress" title="Guardando…" busy />}
               {feedback?.key === module.key && (
                 <Feedback error={feedback.error} message={feedback.message} />
               )}
@@ -283,7 +284,7 @@ export function AdminPage() {
       window.clearTimeout(timeout);
     };
   }, [admin, jobs, runningRemoval]);
-  if (!admin || !ctx.data) return <p role="alert">Requiere Super Admin.</p>;
+  if (!admin || !ctx.data) return <StatusBanner tone="error" title="Requiere Super Admin." />;
   const selectedIsAvailable =
     selection === '' ||
     ctx.data.restaurants.some((item) => item.id === selection) ||
@@ -438,7 +439,10 @@ export function AdminPage() {
               ))}
             </dl>
             {job ? (
-              <p role="status">Restaurante en eliminación. Su estado no se puede cambiar.</p>
+              <StatusBanner
+                tone="pending"
+                title="Restaurante en eliminación. Su estado no se puede cambiar."
+              />
             ) : (
               !verifying &&
               !jobsError && (

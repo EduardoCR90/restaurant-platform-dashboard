@@ -1,3 +1,4 @@
+import { StatusBanner } from '../../components/StatusBanner';
 import { useEffect, useState } from 'react';
 import { Feedback } from '../../components/Feedback';
 import {
@@ -283,7 +284,7 @@ export function RestaurantRemovalPanel({
         <div>
           <RemovalInventory plan={preview.plan} />
           {preview.plan.blocked ? (
-            <p role="status">{blockedReasons[preview.plan.blocked]}</p>
+            <StatusBanner tone="pending" title={blockedReasons[preview.plan.blocked]} />
           ) : (
             <form
               onSubmit={(event) => {
@@ -318,7 +319,13 @@ export function RestaurantRemovalPanel({
       )}
       {current && (
         <div className="removal-job">
-          <h3 role="status">{stages[current.stage]}</h3>
+          <StatusBanner
+            tone={
+              current.stage === 'completed' && !removalDnsPending(current) ? 'success' : 'pending'
+            }
+            title={stages[current.stage]}
+            date={current.updated_at}
+          />
           <p>Intentos registrados: {current.attempts}</p>
           {current.stage !== 'completed' &&
             current.plan.repository &&
@@ -330,11 +337,15 @@ export function RestaurantRemovalPanel({
             )}
           <Timeline job={current} remaining={remaining} />
           {resuming && (
-            <p role="status">
-              {current.stage === 'sanity'
-                ? 'Verificando organización, proyecto y dataset en Sanity…'
-                : 'Solicitando la continuación al servidor…'}
-            </p>
+            <StatusBanner
+              tone="progress"
+              busy
+              title={
+                current.stage === 'sanity'
+                  ? 'Verificando organización, proyecto y dataset en Sanity…'
+                  : 'Solicitando la continuación al servidor…'
+              }
+            />
           )}
           {current.stage === 'sanity' && current.plan.project_id && (
             <div className="removal-notice">
@@ -355,9 +366,7 @@ export function RestaurantRemovalPanel({
             </div>
           )}
           {current.error_code && !error && (
-            <p role="alert" className="removal-notice">
-              {removalError(current)}
-            </p>
+            <StatusBanner tone="error" title={removalError(current)} date={current.updated_at} />
           )}
           {removalDnsPending(current) && (
             <div className="removal-inventory">

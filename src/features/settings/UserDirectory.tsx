@@ -1,3 +1,4 @@
+import { StatusBanner } from '../../components/StatusBanner';
 import { useState, useEffect, type FormEvent } from 'react';
 import { adminOperation } from '../../services/platform';
 import { useRestaurant } from '../restaurants/RestaurantProvider';
@@ -177,7 +178,7 @@ export function UserDirectory() {
           }}
         />
       </label>
-      {loading && <p role="status">Consultando usuarios…</p>}
+      {loading && <StatusBanner tone="progress" title="Consultando usuarios…" busy />}
       {!loading && !result.users.length && <p>No hay usuarios para esta búsqueda.</p>}
       {result.users.slice(0, 25).map((user) => (
         <details key={user.id} className="block-panel">

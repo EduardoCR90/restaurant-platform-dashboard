@@ -18,6 +18,7 @@ export const translationState = z.object({
   state: z.enum(['disabled', 'preparing', 'translating', 'publishing', 'available', 'error']),
   fingerprint: z.string().nullable(),
   error_code: z.string().nullable(),
+  updated_at: z.string().optional(),
 });
 export type TranslationState = z.infer<typeof translationState>;
 
@@ -80,22 +81,20 @@ export function translationSession(admin: SupabaseClient, target: string, actor:
     if (error || !deployment) return rows;
     const runs = await admin
       .from('website_deployment_runs')
-      .select('fingerprints')
+      .select('state,fingerprints')
       .eq('deployment_id', deployment.id)
-      .eq('state', 'succeeded')
+      .in('state', ['ready', 'succeeded'])
       .order('started_at', { ascending: false })
       .limit(15);
     if (runs.error) return rows;
     return Promise.all(
       rows.map(async (row) => {
-        if (
-          row.state !== 'publishing' ||
-          !row.fingerprint ||
-          !runs.data.some(
-            (run) => Array.isArray(run.fingerprints) && run.fingerprints.includes(row.fingerprint),
-          )
-        )
-          return row;
+        if (row.state !== 'publishing' || !row.fingerprint) return row;
+        const matching = runs.data.filter(
+          (run) => Array.isArray(run.fingerprints) && run.fingerprints.includes(row.fingerprint),
+        );
+        if (!matching.some((run) => run.state === 'succeeded'))
+          return matching.some((run) => run.state === 'ready') ? { ...row, deploying: true } : row;
         const state = row.enabled ? 'available' : 'disabled';
         const updated = await admin
           .from('restaurant_languages')

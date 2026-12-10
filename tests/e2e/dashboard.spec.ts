@@ -1384,3 +1384,83 @@ test('Super Admin consulta el consumo mensual y lo actualiza al traducir y cambi
   await expect(usage.getByText('English', { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('el idioma muestra el progreso real y confirma la retirada y la reactivación bajo el botón', async ({
+  page,
+}) => {
+  await mockedWorkspace(page, true);
+  await page.route('**/functions/v1/platform-admin', (route) => route.fulfill({ json: [] }));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  let state = 'available';
+  let enabled = true;
+  let deploying = false;
+  let finishRequest: (() => void) | undefined;
+  await page.route('**/functions/v1/translations', async (route) => {
+    const input = route.request().postDataJSON();
+    if (input.action === 'usage') {
+      return route.fulfill({
+        json: {
+          month: '2026-12-01',
+          restaurantCharacters: 1218,
+          languages: [{ language: 'en', characters: 1218 }],
+          platformCharacters: 1218,
+          azureQuota: 2_000_000,
+          preventiveLimit: 1_800_000,
+        },
+      });
+    }
+    if (input.action === 'configure') {
+      expect(input.language).toBe('en');
+      await new Promise<void>((resolve) => {
+        finishRequest = resolve;
+      });
+      enabled = input.enabled;
+      state = 'publishing';
+    }
+    return route.fulfill({
+      json: [
+        {
+          language: 'en',
+          enabled,
+          state,
+          deploying,
+          error_code: null,
+          updated_at: '2026-12-10T17:39:20Z',
+        },
+      ],
+    });
+  });
+  await page.goto('/administration');
+  await page.getByLabel('Restaurante', { exact: true }).selectOption(restaurantId);
+  await page.getByText('Gestión de módulos', { exact: true }).click();
+  const languagesPanel = page.getByRole('region', { name: 'Idiomas de la web' });
+  await page.clock.install();
+  await languagesPanel.getByRole('button', { name: 'Deshabilitar English', exact: true }).click();
+  const spinner = languagesPanel.locator('.status-banner-spinner');
+  await expect(languagesPanel.getByText('Deshabilitando el idioma')).toBeVisible();
+  await expect(spinner).toHaveCSS('animation-name', 'none');
+  await expect.poll(() => !!finishRequest).toBe(true);
+  finishRequest!();
+  await expect(languagesPanel.getByText('Publicación automática solicitada')).toBeVisible();
+  await expect(spinner).toHaveCount(0);
+  deploying = true;
+  await page.clock.fastForward(8000);
+  await expect(languagesPanel.getByText('Actualizando la web', { exact: true })).toBeVisible();
+  await expect(spinner).toHaveCount(1);
+  deploying = false;
+  state = 'disabled';
+  await page.clock.fastForward(8000);
+  await expect(languagesPanel.getByText('English retirado de la web')).toBeVisible();
+  finishRequest = undefined;
+  await languagesPanel.getByRole('button', { name: 'Habilitar English', exact: true }).click();
+  await expect(languagesPanel.getByText('Preparando el idioma')).toBeVisible();
+  await expect.poll(() => !!finishRequest).toBe(true);
+  finishRequest!();
+  await expect(languagesPanel.getByText('Publicación automática solicitada')).toBeVisible();
+  state = 'available';
+  await page.clock.fastForward(8000);
+  await expect(languagesPanel.getByText('English disponible en la web')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Consumo de traducción' })).toContainText(
+    'Restaurante1.218 caracteres',
+  );
+});

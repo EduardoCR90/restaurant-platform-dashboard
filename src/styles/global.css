@@ -580,21 +580,71 @@ main#main {
 .save-bar small {
   color: var(--muted);
 }
-.feedback {
-  padding: 16px 18px;
-  background: #e5ede8;
-  border-left: 3px solid #527362;
-  margin-block: 18px;
+.status-banner {
+  --status-color: #4b514c;
+  --status-background: #ecece7;
+  display: grid;
+  grid-template-columns: 1.15rem minmax(0, 1fr);
+  align-items: start;
+  gap: 0.65rem;
+  padding: 0.75rem 1rem;
+  background: var(--status-background);
+  color: var(--status-color);
+  border-inline-start: 3px solid currentColor;
+  margin-block: 0.65rem;
   font-size: 0.9rem;
   overflow-wrap: anywhere;
 }
-.feedback.error {
-  background: #f4e7df;
-  border-color: #ac5537;
+.status-banner[data-tone='progress'] {
+  --status-color: #1d507d;
+  --status-background: #e7eff8;
 }
-.loading {
-  padding: 40px;
-  color: var(--muted);
+.status-banner[data-tone='success'] {
+  --status-color: #2b5b43;
+  --status-background: #e5ede8;
+}
+.status-banner[data-tone='pending'] {
+  --status-color: #654908;
+  --status-background: #f7eed2;
+}
+.status-banner[data-tone='error'] {
+  --status-color: #892b31;
+  --status-background: #f8e6e5;
+}
+.status-banner-icon {
+  display: grid;
+  place-items: center;
+  min-height: 1.4em;
+  font-weight: 750;
+}
+.status-banner-icon::before {
+  content: attr(data-icon);
+}
+.status-banner-description,
+.status-banner time {
+  display: block;
+  margin-block-start: 0.2rem;
+}
+.status-banner time {
+  font-size: 0.8rem;
+}
+.status-banner-spinner {
+  width: 0.9em;
+  aspect-ratio: 1;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: status-spin 0.8s linear infinite;
+}
+@keyframes status-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .status-banner-spinner {
+    animation: none;
+  }
 }
 .access-error {
   max-width: 680px;
@@ -965,14 +1015,8 @@ select {
   padding-top: 1.5rem;
   border-top: 1px solid var(--line);
 }
-.manual-checkpoint {
-  margin-block: 1.5rem;
-  padding: 1.25rem;
-  border-left: 3px solid var(--accent);
-  background: color-mix(in srgb, var(--accent) 7%, var(--paper));
-}
 .manual-checkpoint h4 {
-  margin-top: 0;
+  margin-block-start: 0.35rem;
 }
 .manual-checkpoint dl {
   display: grid;
@@ -1093,9 +1137,6 @@ select {
 }
 .editorial-field-error {
   color: #a62232;
-}
-.action-feedback p:empty {
-  display: none;
 }
 .preset-preview {
   margin: 0 0 1rem;

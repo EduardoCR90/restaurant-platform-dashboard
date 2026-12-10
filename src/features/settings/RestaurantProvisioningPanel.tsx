@@ -1,3 +1,4 @@
+import { StatusBanner } from '../../components/StatusBanner';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ActionFeedback } from '../../components/ActionFeedback';
@@ -485,18 +486,23 @@ export function RestaurantProvisioningPanel({
             ))}
           </div>
           {current && (
-            <article className="status-panel" aria-live="polite">
-              <p className="eyebrow">{statusLabels[current.status]}</p>
+            <article className="status-panel">
               <h3>{current.name}</h3>
-              <p>
-                {stageLabels[current.stage]} · intento {current.attempt_count}
-              </p>
-              <p className="muted">
-                Última actualización:{' '}
-                <time dateTime={current.updated_at}>
-                  {new Date(current.updated_at).toLocaleString('es-ES')}
-                </time>
-              </p>
+              <StatusBanner
+                tone={
+                  current.status === 'succeeded'
+                    ? 'success'
+                    : current.status === 'failed'
+                      ? 'error'
+                      : current.status === 'manual_review' || current.status === 'awaiting'
+                        ? 'pending'
+                        : 'progress'
+                }
+                title={statusLabels[current.status]}
+                description={`${stageLabels[current.stage]} · intento ${current.attempt_count}`}
+                date={current.updated_at}
+                busy={busy && current.status === 'running'}
+              />
               <ol className="stage-list" aria-label="Etapas del alta">
                 {Object.entries(stageLabels)
                   .slice(0, 3)
@@ -517,9 +523,10 @@ export function RestaurantProvisioningPanel({
               <section className="provisioning-console" aria-label="Actividad del alta">
                 <h4>Actividad del alta</h4>
                 {progressError && (
-                  <p role="status">
-                    No se pudo actualizar la actividad. Se conserva el último estado recibido.
-                  </p>
+                  <StatusBanner
+                    tone="error"
+                    title="No se pudo actualizar la actividad. Se conserva el último estado recibido."
+                  />
                 )}
                 {progress?.job.request_id === current.request_id ? (
                   progress.events.length > 0 ? (
@@ -580,39 +587,47 @@ export function RestaurantProvisioningPanel({
                   );
                 })()}
               {current.sanity?.stage === 'awaiting_sanity_admin' && current.sanity.project_id && (
-                <div className="manual-checkpoint" role="status">
-                  <p className="eyebrow">Acción manual pendiente</p>
-                  <h4>Asignar administrador en Sanity</h4>
-                  <p>
-                    El proyecto de Sanity se ha creado correctamente. Accede a Sanity y asigna tu
-                    usuario con el rol Administrator. Cuando hayas terminado, pulsa Verificar y
-                    continuar.
-                  </p>
-                  <dl>
-                    <div>
-                      <dt>Proyecto</dt>
-                      <dd>{current.sanity.name}</dd>
+                <StatusBanner
+                  tone="pending"
+                  title="Acción manual pendiente"
+                  description={
+                    <div className="manual-checkpoint">
+                      <h4>Asignar administrador en Sanity</h4>
+                      <p>
+                        El proyecto de Sanity se ha creado correctamente. Accede a Sanity y asigna
+                        tu usuario con el rol Administrator. Cuando hayas terminado, pulsa Verificar
+                        y continuar.
+                      </p>
+                      <dl>
+                        <div>
+                          <dt>Proyecto</dt>
+                          <dd>{current.sanity.name}</dd>
+                        </div>
+                        <div>
+                          <dt>Project ID</dt>
+                          <dd>{current.sanity.project_id}</dd>
+                        </div>
+                      </dl>
+                      {current.sanity.manage_url && (
+                        <a href={current.sanity.manage_url} target="_blank" rel="noreferrer">
+                          Abrir proyecto en Sanity Manage
+                        </a>
+                      )}
                     </div>
-                    <div>
-                      <dt>Project ID</dt>
-                      <dd>{current.sanity.project_id}</dd>
-                    </div>
-                  </dl>
-                  {current.sanity.manage_url && (
-                    <a href={current.sanity.manage_url} target="_blank" rel="noreferrer">
-                      Abrir proyecto en Sanity Manage
-                    </a>
-                  )}
-                </div>
+                  }
+                />
               )}
               {current.status === 'succeeded' && (
-                <p role="status">
-                  {current.dns?.status === 'verified'
-                    ? 'Restaurante activo y web publicada en el dominio personalizado.'
-                    : current.dns
-                      ? 'Restaurante activo. Falta confirmar el dominio personalizado.'
-                      : 'Restaurante activo y web publicada.'}
-                </p>
+                <StatusBanner
+                  tone={current.dns && current.dns.status !== 'verified' ? 'pending' : 'success'}
+                  title={
+                    current.dns?.status === 'verified'
+                      ? 'Restaurante activo y web publicada en el dominio personalizado.'
+                      : current.dns
+                        ? 'Restaurante activo. Falta confirmar el dominio personalizado.'
+                        : 'Restaurante activo y web publicada.'
+                  }
+                />
               )}
               {current.status === 'succeeded' && (
                 <div className="provisioning-summary">
@@ -643,15 +658,25 @@ export function RestaurantProvisioningPanel({
               )}
               {current.dns && (
                 <div className="domain-check">
-                  <p role="status">
-                    {checkingDomain
-                      ? 'Comprobando DNS y HTTPS…'
-                      : readiness
-                        ? domainLabels[readiness.phase]
+                  <StatusBanner
+                    tone={
+                      checkingDomain
+                        ? 'progress'
                         : current.dns.status === 'verified'
-                          ? 'Dominio verificado.'
-                          : 'Dominio pendiente de verificación.'}
-                  </p>
+                          ? 'success'
+                          : 'pending'
+                    }
+                    busy={checkingDomain}
+                    title={
+                      checkingDomain
+                        ? 'Comprobando DNS y HTTPS…'
+                        : readiness
+                          ? domainLabels[readiness.phase]
+                          : current.dns.status === 'verified'
+                            ? 'Dominio verificado.'
+                            : 'Dominio pendiente de verificación.'
+                    }
+                  />
                   {readiness?.phase === 'redirect' && current.repository && (
                     <p>
                       El certificado está activo. Marca «Enforce HTTPS» en{' '}
@@ -763,7 +788,7 @@ export function RestaurantProvisioningPanel({
                   </div>
                 </div>
               )}
-              {copyMessage && <p role="status">{copyMessage}</p>}
+              {copyMessage && <StatusBanner tone="success" title={copyMessage} />}
               <div className="button-row">
                 <button
                   type="button"

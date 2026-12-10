@@ -1,3 +1,4 @@
+import { StatusBanner } from '../../components/StatusBanner';
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
@@ -106,7 +107,7 @@ export function AuthPage({ mode = 'login' }: { mode?: 'login' | 'reset' | 'updat
               : 'Usa una contraseña única de al menos 12 caracteres.'}
         </p>
         {mode === 'update' && (auth.loading || auth.emailLink.status === 'processing') ? (
-          <p role="status">Comprobando el enlace seguro…</p>
+          <StatusBanner tone="progress" title="Comprobando el enlace seguro…" busy />
         ) : unavailableUpdate ? (
           <div>
             <Feedback

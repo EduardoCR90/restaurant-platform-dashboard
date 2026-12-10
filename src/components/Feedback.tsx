@@ -1,23 +1,27 @@
-export function Feedback({ error, message }: { error?: string; message?: string }) {
+import { StatusBanner, type StatusTone } from './StatusBanner';
+
+export function Feedback({
+  error,
+  message,
+  tone = 'success',
+  activity,
+}: {
+  error?: string;
+  message?: string;
+  tone?: StatusTone;
+  activity?: string;
+}) {
   return (
     <>
-      {error && (
-        <p className="feedback error" role="alert">
-          {error}
-        </p>
+      {activity ? (
+        <StatusBanner tone="progress" title={activity} busy />
+      ) : (
+        message && <StatusBanner tone={tone} title={message} />
       )}
-      {message && (
-        <p className="feedback" role="status">
-          {message}
-        </p>
-      )}
+      {error && <StatusBanner tone="error" title={error} />}
     </>
   );
 }
 export function Loading() {
-  return (
-    <p role="status" className="loading">
-      Cargando tu espacio…
-    </p>
-  );
+  return <StatusBanner tone="progress" title="Cargando tu espacio…" busy />;
 }

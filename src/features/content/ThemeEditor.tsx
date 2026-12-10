@@ -1,3 +1,4 @@
+import { StatusBanner } from '../../components/StatusBanner';
 import {
   contrastRatio,
   resolveVisualTheme,
@@ -106,7 +107,10 @@ export function ThemeEditor({
         </p>
       )}
       {invalid && (
-        <p role="status">Completa los valores válidos para actualizar la vista previa.</p>
+        <StatusBanner
+          tone="pending"
+          title="Completa los valores válidos para actualizar la vista previa."
+        />
       )}
       <details>
         <summary>Personalizar colores</summary>
@@ -137,10 +141,11 @@ export function ThemeEditor({
             </div>
           ))}
         </div>
-        <p role="status">
-          Contraste orientativo texto/fondo: {ratio.toFixed(1)}:1.
-          {ratio < 4.5 ? ' Contraste insuficiente: usa al menos 4.5:1.' : ''}
-        </p>
+        <StatusBanner
+          tone={ratio < 4.5 ? 'pending' : 'neutral'}
+          title={`Contraste orientativo texto/fondo: ${ratio.toFixed(1)}:1.`}
+          description={ratio < 4.5 ? 'Contraste insuficiente: usa al menos 4.5:1.' : undefined}
+        />
       </details>
       <details>
         <summary>Tipografías, botones y variantes</summary>

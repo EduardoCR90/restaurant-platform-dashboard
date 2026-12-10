@@ -57,7 +57,11 @@ export function SettingsPage() {
             <p>
               Identificador: {ctx.restaurant.slug} · Estado: {ctx.restaurant.status}
             </p>
-            <Feedback error={error} message={message} />
+            <Feedback
+              error={error}
+              message={message}
+              activity={busy ? 'Guardando cambios…' : undefined}
+            />
             <button className="primary" disabled={!allowed || busy}>
               Guardar nombre
             </button>
@@ -108,7 +112,11 @@ export function ProfilePage() {
           Email
           <input value={auth.session?.user.email || ''} readOnly type="email" />
         </label>
-        <Feedback error={error} message={message} />
+        <Feedback
+          error={error}
+          message={message}
+          activity={busy ? 'Guardando cambios…' : undefined}
+        />
         <button className="primary" disabled={busy}>
           Guardar perfil
         </button>
