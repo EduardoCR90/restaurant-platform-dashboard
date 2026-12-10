@@ -346,9 +346,9 @@ export async function previewRestaurantRemoval(
 ) {
   return removalPreview.parse(await invoke('platform-admin', removalRequest.parse(input)));
 }
-export async function resumeRestaurantRemoval(restaurantId: string) {
+export async function resumeRestaurantRemoval(restaurantId: string, verifySanity = false) {
   const request = removalRequest.parse({
-    operation: 'removal_resume',
+    operation: verifySanity ? 'removal_verify_sanity' : 'removal_resume',
     payload: { restaurant_id: restaurantId },
   });
   return removalJob.parse(await invoke('platform-admin', request));

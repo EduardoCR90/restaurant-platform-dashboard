@@ -22,7 +22,7 @@ const errors: Record<RemovalError, string> = {
 };
 const stages = {
   github: 'Repositorio y GitHub Pages pendientes',
-  sanity: 'Proyecto Sanity pendiente',
+  sanity: 'Eliminar proyecto Sanity manualmente',
   database: 'Datos en Supabase pendientes',
   completed: 'Eliminación completada',
 };
@@ -72,7 +72,7 @@ function removalError(job: RemovalJob) {
   const resource =
     stage === 'github' ? plan.repository : stage === 'sanity' ? plan.project_id : plan.slug;
   if (code === 'permissions' && stage === 'sanity')
-    return `Sanity no autorizó la comprobación de permisos o el borrado del proyecto ${resource}. Revisa con el administrador de la organización que SANITY_PROVISIONER_TOKEN sea válido para ese proyecto y tenga permiso de administración y eliminación del proyecto. Después, continúa desde este paso.`;
+    return `Sanity no autorizó verificar la baja del proyecto ${resource}. Revisa con el administrador de la organización que SANITY_PROVISIONER_TOKEN sea válido para ese proyecto y tenga permiso de lectura del proyecto y su organización. Después, continúa desde este paso.`;
   if (code === 'permissions' && stage === 'github')
     return `GitHub no autorizó la comprobación o el borrado de ${resource}. Revisa que GITHUB_PROVISIONER_TOKEN tenga administración de escritura; un PAT clásico requiere delete_repo. Después, continúa desde este paso.`;
   return `${provider} · ${resource ?? plan.slug}. ${errors[code]}`;
@@ -87,6 +87,7 @@ function Timeline({ job, remaining }: { job: RemovalJob; remaining: number }) {
     if (job.error_code === 'ownership' || job.error_code === 'unverified')
       return 'Requiere intervención manual';
     if (job.error_code) return 'Error';
+    if (step === 1 && !job.busy) return 'Requiere intervención manual';
     return job.busy ? 'En curso' : 'Pendiente';
   };
   const time = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
@@ -241,7 +242,7 @@ export function RestaurantRemovalPanel({
   async function resume() {
     setResuming(true);
     try {
-      const job = await resumeRestaurantRemoval(target);
+      const job = await resumeRestaurantRemoval(target, current?.stage === 'sanity');
       onJob(job);
       if (job.stage === 'completed') await ctx.reload();
     } finally {
@@ -319,6 +320,24 @@ export function RestaurantRemovalPanel({
             )}
           <Timeline job={current} remaining={remaining} />
           {resuming && <p role="status">Solicitando la continuación al servidor…</p>}
+          {current.stage === 'sanity' && current.plan.project_id && (
+            <div className="removal-notice">
+              <strong>
+                {current.plan.name} · Proyecto {current.plan.project_id}
+              </strong>
+              <p>
+                En Sanity Manage, abre Configuración → Zona de peligro y elimina el proyecto
+                completo. Luego verifica la baja aquí para limpiar los registros del restaurante.
+              </p>
+              <a
+                href={`https://www.sanity.io/manage/project/${current.plan.project_id}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Abrir proyecto en Sanity Manage ↗
+              </a>
+            </div>
+          )}
           {current.error_code && (
             <p role="alert" className="removal-notice">
               {removalError(current)}
@@ -329,7 +348,8 @@ export function RestaurantRemovalPanel({
               {current.busy && (
                 <p>Hay un intento en curso. Actualiza el estado antes de reanudar.</p>
               )}
-              {['ownership', 'unverified'].includes(current.error_code ?? '') && (
+              {(current.error_code === 'ownership' ||
+                (current.error_code === 'unverified' && current.stage !== 'sanity')) && (
                 <p>
                   Verifica la identidad y el estado del recurso en la consola del proveedor antes de
                   volver a actuar.
@@ -342,11 +362,14 @@ export function RestaurantRemovalPanel({
                   busy ||
                   current.busy ||
                   remaining > 0 ||
-                  ['ownership', 'unverified'].includes(current.error_code ?? '')
+                  current.error_code === 'ownership' ||
+                  (current.error_code === 'unverified' && current.stage !== 'sanity')
                 }
                 onClick={() => void run(resume)}
               >
-                Continuar eliminación
+                {current.stage === 'sanity'
+                  ? 'Verificar eliminación y continuar'
+                  : 'Continuar eliminación'}
               </button>
             </>
           )}

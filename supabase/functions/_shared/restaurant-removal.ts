@@ -14,13 +14,15 @@ import {
   type ProvisioningSleep,
 } from './provisioning-backoff.ts';
 
-type Operation = 'list' | 'preview' | 'start' | 'claim' | 'advance' | 'fail';
+type Operation =
+  'list' | 'preview' | 'start' | 'claim' | 'advance' | 'fail' | 'confirm_sanity' | 'record_github';
 type Args = {
   target?: string;
   confirmation?: string;
   digest?: string;
   lease?: string;
   outcome?: string;
+  expected_stage?: 'github' | 'sanity' | 'database';
 };
 
 type ProviderStep =
@@ -29,7 +31,9 @@ type ProviderStep =
   | 'sanity_project'
   | 'sanity_permissions'
   | 'sanity_datasets'
-  | 'sanity_delete';
+  | 'sanity_organization'
+  | 'sanity_inventory'
+  | 'sanity_content';
 
 export class RemovalFailure extends Error {
   constructor(
@@ -53,7 +57,13 @@ export function restaurantRemovalProviders(
     return value;
   }
 
-  async function request(url: string, token: string, method: 'GET' | 'DELETE', step: ProviderStep) {
+  async function request(
+    url: string,
+    token: string,
+    method: 'GET' | 'DELETE',
+    step: ProviderStep,
+    expectedAbsence = false,
+  ) {
     const github = step.startsWith('github_');
     return provisioningBackoff(
       async () => {
@@ -76,8 +86,10 @@ export function restaurantRemovalProviders(
             step,
           );
         }
-        if (response.status === 404)
+        if (response.status === 404) {
+          if (expectedAbsence) return response;
           throw new RemovalFailure('unverified', null, step, response.status);
+        }
         if (
           response.status === 429 ||
           (github && response.status === 403 && response.headers.has('retry-after'))
@@ -153,13 +165,72 @@ export function restaurantRemovalProviders(
       throw new RemovalFailure('unverified');
   }
 
-  async function sanityProject(plan: RemovalPlan, remove: boolean) {
-    const { project_id: projectId } = plan;
+  function sanityTarget(plan: RemovalPlan) {
+    const { project_id: project, dataset } = plan;
     const organization = required('SANITY_PROVISIONING_ORGANIZATION_ID');
-    const token = required('SANITY_PROVISIONER_TOKEN');
-    if (!projectId || ['hfa8zkyw', 'lr4la5n6', 'lvtvr3ef'].includes(projectId))
+    if (
+      !project ||
+      !dataset ||
+      !/^[a-z0-9_-]{1,64}$/.test(dataset) ||
+      ['hfa8zkyw', 'lr4la5n6'].includes(project)
+    )
       throw new RemovalFailure('ownership');
-    const url = 'https://api.sanity.io/v2021-06-07/projects/' + encodeURIComponent(projectId);
+    if (
+      project === 'lvtvr3ef' &&
+      !(
+        plan.restaurant_id === '00ba7e95-9bd0-4df4-bd53-f76855c5e91f' &&
+        plan.slug === 'abretucorazon' &&
+        dataset === 'production' &&
+        plan.repository === 'EduardoCR90/abretucorazon-restaurant' &&
+        plan.repository_id === '1444959693'
+      )
+    )
+      throw new RemovalFailure('ownership');
+    const token = required('SANITY_PROVISIONER_TOKEN');
+    const url = 'https://api.sanity.io/v2021-06-07/projects/' + encodeURIComponent(project);
+    const content = `https://${project}.api.sanity.io/v2021-06-07/data/query/${encodeURIComponent(dataset)}?query=1`;
+    return { project, dataset, organization, token, url, content };
+  }
+
+  async function organizationInventory(target: ReturnType<typeof sanityTarget>) {
+    const { organization, token } = target;
+    const account = await request(
+      'https://api.sanity.io/v2025-05-14/organizations/' +
+        encodeURIComponent(organization) +
+        '?includeMembers=false&includeFeatures=false',
+      token,
+      'GET',
+      'sanity_organization',
+    );
+    const org = z.object({ id: z.string() }).safeParse(await readJson(account));
+    if (!org.success || org.data.id !== organization)
+      throw new RemovalFailure('unverified', null, 'sanity_organization');
+    const filter = new URLSearchParams({
+      organizationId: organization,
+      includeMembers: 'false',
+      includeFeatures: 'false',
+    });
+    const response = await request(
+      'https://api.sanity.io/v2025-09-22/projects?' + filter,
+      token,
+      'GET',
+      'sanity_inventory',
+    );
+    const inventory = z
+      .array(z.object({ id: z.string(), organizationId: z.string() }))
+      .safeParse(await readJson(response));
+    if (
+      !inventory.success ||
+      response.headers.has('link') ||
+      inventory.data.some((item) => item.organizationId !== organization)
+    )
+      throw new RemovalFailure('unverified', null, 'sanity_inventory');
+    return inventory.data;
+  }
+
+  async function sanityProject(plan: RemovalPlan) {
+    const target = sanityTarget(plan);
+    const { url, token, project, organization, dataset, content } = target;
     const parsed = z
       .object({ id: z.string(), organizationId: z.string() })
       .safeParse(
@@ -169,7 +240,7 @@ export function restaurantRemovalProviders(
       );
     if (
       !parsed.success ||
-      parsed.data.id !== projectId ||
+      parsed.data.id !== project ||
       parsed.data.organizationId !== organization
     )
       throw new RemovalFailure('ownership');
@@ -183,17 +254,65 @@ export function restaurantRemovalProviders(
     const datasets = z
       .array(z.object({ name: z.string() }))
       .safeParse(await readJson(await request(url + '/datasets', token, 'GET', 'sanity_datasets')));
-    if (!datasets.success || datasets.data.length !== 1 || datasets.data[0].name !== plan.dataset)
+    if (!datasets.success || datasets.data.length !== 1 || datasets.data[0].name !== dataset)
       throw new RemovalFailure('ownership');
-    if (remove) {
-      const response = await request(url, token, 'DELETE', 'sanity_delete');
-      const result = await readJson(response).catch(() => null);
-      if (!z.object({ deleted: z.literal(true) }).safeParse(result).success)
-        throw new RemovalFailure('unverified', null, 'sanity_delete', response.status);
-    }
+    if (!(await organizationInventory(target)).some((item) => item.id === project))
+      throw new RemovalFailure('unverified', null, 'sanity_inventory');
+    const baseline = z
+      .object({ result: z.literal(1) })
+      .safeParse(await readJson(await request(content, token, 'GET', 'sanity_content')));
+    if (!baseline.success) throw new RemovalFailure('unverified', null, 'sanity_content');
   }
 
-  return { githubRepository, sanityProject };
+  async function sanityAbsent(plan: RemovalPlan) {
+    const target = sanityTarget(plan);
+    const { url, token, project, dataset, content } = target;
+    if ((await organizationInventory(target)).some((item) => item.id === project))
+      throw new RemovalFailure('provider', null, 'sanity_inventory');
+    const projectResponse = await request(
+      url + '?includeMembers=false',
+      token,
+      'GET',
+      'sanity_project',
+      true,
+    );
+    if (projectResponse.status !== 404)
+      throw new RemovalFailure('provider', null, 'sanity_project', projectResponse.status);
+    const projectError = z
+      .object({
+        message: z.string().optional(),
+        error: z.union([z.string(), z.object({ message: z.string() })]).optional(),
+      })
+      .safeParse(await readJson(projectResponse).catch(() => null));
+    const exactAbsence = [
+      `Project with ID "${project}" not found`,
+      `Project "${project}" not found`,
+    ];
+    if (
+      !projectError.success ||
+      ![
+        projectError.data.message,
+        typeof projectError.data.error === 'string'
+          ? projectError.data.error
+          : projectError.data.error?.message,
+      ].some((message) => message && exactAbsence.includes(message.replace(/\.$/, '')))
+    )
+      throw new RemovalFailure('unverified', null, 'sanity_project', 404);
+    const contentResponse = await request(content, token, 'GET', 'sanity_content', true);
+    if (contentResponse.status !== 404)
+      throw new RemovalFailure('provider', null, 'sanity_content', contentResponse.status);
+    const contentError = z
+      .object({ error: z.literal('Dataset not found'), message: z.string() })
+      .safeParse(await readJson(contentResponse));
+    if (
+      !contentError.success ||
+      contentError.data.message.replace(/\.$/, '') !==
+        `Dataset "${dataset}" not found for project ID "${project}"`
+    )
+      throw new RemovalFailure('unverified', null, 'sanity_content', 404);
+  }
+
+  return { githubRepository, sanityProject, sanityAbsent };
 }
 
 function reportRemovalFailure(target: string, stage: string, error: unknown) {
@@ -235,7 +354,7 @@ export async function executeRestaurantRemoval(
       );
     try {
       if (preview.plan.repository) await providers.githubRepository(preview.plan, false);
-      if (preview.plan.project_id) await providers.sanityProject(preview.plan, false);
+      if (preview.plan.project_id) await providers.sanityProject(preview.plan);
     } catch (error) {
       reportRemovalFailure(target, 'verification', error);
       const code = error instanceof RemovalFailure ? error.code : 'provider';
@@ -247,27 +366,51 @@ export async function executeRestaurantRemoval(
     return removalPreview.parse(await rpc('start', { target, confirmation, digest }));
   }
 
+  const verifyingSanity = request.operation === 'removal_verify_sanity';
+  const existing = removalPreview.parse(await rpc('preview', { target }));
+  if (!('job' in existing))
+    throw new HttpError(409, 'Inicia primero la eliminación del restaurante.');
+  if (existing.job.stage === 'completed') return existing.job;
+  if (!verifyingSanity && existing.job.stage === 'sanity') return existing.job;
+  if (verifyingSanity && existing.job.stage === 'github')
+    throw new HttpError(409, 'Completa primero el paso de GitHub.');
   const claim = z
     .object({ job: removalJob, lease: z.uuid().nullable() })
-    .parse(await rpc('claim', { target }));
+    .parse(await rpc('claim', { target, expected_stage: existing.job.stage }));
   let { job } = claim;
   const { lease } = claim;
   if (!lease) return job;
   const advance = (outcome: string) =>
     provisioningBackoff(
-      async () => removalJob.parse(await rpc('advance', { target, lease, outcome })),
+      async () =>
+        removalJob.parse(
+          await rpc(
+            outcome === 'sanity'
+              ? 'confirm_sanity'
+              : outcome === 'github'
+                ? 'record_github'
+                : 'advance',
+            {
+              target,
+              lease,
+              ...(outcome === 'sanity' || outcome === 'github'
+                ? { expected_stage: outcome }
+                : { outcome }),
+            },
+          ),
+        ),
       (error) =>
         error instanceof RemovalFailure && error.code === 'database' ? error.delay : null,
       dependencies.wait,
     );
   try {
     if (job.stage === 'github') {
-      await providers.sanityProject(job.plan, false);
+      await providers.sanityProject(job.plan);
       await providers.githubRepository(job.plan, true);
       job = await advance('github');
     }
-    if (job.stage === 'sanity') {
-      await providers.sanityProject(job.plan, true);
+    if (job.stage === 'sanity' && verifyingSanity) {
+      await providers.sanityAbsent(job.plan);
       job = await advance('sanity');
     }
     if (job.stage === 'database') job = await advance('database');
@@ -275,6 +418,25 @@ export async function executeRestaurantRemoval(
   } catch (error) {
     const outcome = error instanceof RemovalFailure ? error.code : 'database';
     reportRemovalFailure(target, job.stage, error);
-    return removalJob.parse(await rpc('fail', { target, lease, outcome }));
+    const failed = removalJob.parse(await rpc('fail', { target, lease, outcome }));
+    if (verifyingSanity && job.stage === 'sanity') {
+      if (
+        outcome === 'provider' &&
+        error instanceof RemovalFailure &&
+        error.step &&
+        (error.status === undefined || error.status === 200) &&
+        ['sanity_inventory', 'sanity_project', 'sanity_content'].includes(error.step)
+      )
+        throw new HttpError(
+          409,
+          'Sanity todavía devuelve el proyecto o su contenido. Comprueba el proyecto en Sanity Manage.',
+        );
+      if (outcome === 'unverified')
+        throw new HttpError(
+          409,
+          'Sanity no devolvió evidencia suficiente de la baja. El expediente se conserva.',
+        );
+    }
+    return failed;
   }
 }

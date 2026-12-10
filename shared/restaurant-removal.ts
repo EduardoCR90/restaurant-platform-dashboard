@@ -14,6 +14,7 @@ export const removalRequest = z.discriminatedUnion('operation', [
     })
     .strict(),
   z.object({ operation: z.literal('removal_resume'), payload: target }).strict(),
+  z.object({ operation: z.literal('removal_verify_sanity'), payload: target }).strict(),
 ]);
 
 export const removalPlan = z

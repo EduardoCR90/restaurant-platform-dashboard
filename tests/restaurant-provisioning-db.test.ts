@@ -42,6 +42,7 @@ beforeAll(async () => {
     '20261201145227_restaurant_removal.sql',
     '20261202105452_lifecycle_recreation.sql',
     '20261204194132_provisioning_progress_and_domain.sql',
+    '20261210110529_hybrid_restaurant_removal.sql',
   ])
     await db.exec(await readFile(`supabase/migrations/${migration}`, 'utf8'));
   await db.exec(`insert into auth.users values('${admin}','admin@example.com'),('${client}','client@example.com'),('${outsider}','other@example.com');
@@ -463,47 +464,47 @@ describe('eliminación SQL sobre fixtures aislados', () => {
     await expect(
       remove('advance', restaurant, [null, null, first.lease, 'database']),
     ).rejects.toThrow(/checkpoint/);
-    await remove('advance', restaurant, [null, null, first.lease, 'github']);
+    const hybridSql = 'select public.admin_restaurant_hybrid_step($1,$2,$3,$4) as result';
+    const hybrid = async (stage: string, token: string | null, actor = admin) =>
+      (await db.query<{ result: unknown }>(hybridSql, [actor, restaurant, stage, token])).rows[0]
+        .result;
+    await expect(hybrid('github', first.lease)).resolves.toMatchObject({
+      stage: 'sanity',
+      busy: false,
+    });
+    await expect(hybrid('github', first.lease)).resolves.toMatchObject({
+      stage: 'sanity',
+      busy: false,
+    });
+    await expect(hybrid('github', null)).resolves.toMatchObject({
+      job: { stage: 'sanity' },
+      lease: null,
+    });
+    await expect(hybrid('sanity', null, client)).rejects.toThrow(/Forbidden/);
     await expect(
-      remove('advance', restaurant, [null, null, first.lease, 'github']),
-    ).resolves.toMatchObject({ stage: 'sanity' });
-    await remove('fail', restaurant, [null, null, first.lease, 'permissions']);
-    const [{ checkpoint }] = (
-      await db.query<{ checkpoint: string }>(
-        'select updated_at::text as checkpoint from app_private.restaurant_removals where restaurant_id=$1',
-        [restaurant],
-      )
-    ).rows;
-    const reconciliation = await readFile('ops/reconcile-manual-sanity-removal.sql', 'utf8');
-    const reconcile = (project: string, checkpointValue = checkpoint, unauthorized = false) =>
-      db.transaction(async (tx) => {
-        if (unauthorized) await tx.exec('set local role authenticated');
-        await tx.query(
-          `select
-          set_config('codecanario.removal_restaurant_id',$1,true),
-          set_config('codecanario.removal_slug','burger-house',true),
-          set_config('codecanario.removal_project_id',$2,true),
-          set_config('codecanario.removal_checkpoint',$3,true),
-          set_config('codecanario.removal_evidence','sanity_manage_and_provider_inventory',true)`,
-          [restaurant, project, checkpointValue],
-        );
-        await tx.exec(reconciliation);
-      });
-    await expect(reconcile('wrongproject')).rejects.toThrow(/saved checkpoint/);
-    await expect(reconcile('r1234567890abcde', '2000-01-01')).rejects.toThrow(/saved checkpoint/);
-    await expect(reconcile('r1234567890abcde', checkpoint, true)).rejects.toThrow(
-      /database operator/,
-    );
-    await reconcile('r1234567890abcde');
+      asUser(client, () => db.query(hybridSql, [admin, restaurant, 'sanity', null])),
+    ).rejects.toThrow(/permission denied/);
+    await expect(hybrid('sanity', first.lease)).rejects.toThrow(/lease/);
+    const sanityRemovalClaim = (await hybrid('sanity', null)) as { lease: string };
+    expect(sanityRemovalClaim).toMatchObject({ job: { stage: 'sanity', attempts: 2 } });
+    await expect(hybrid('sanity', sanityRemovalClaim.lease)).resolves.toMatchObject({
+      stage: 'database',
+    });
+    await expect(hybrid('sanity', sanityRemovalClaim.lease)).resolves.toMatchObject({
+      stage: 'database',
+    });
+    await expect(
+      remove('advance', restaurant, [null, null, sanityRemovalClaim.lease, 'database']),
+    ).resolves.toMatchObject({ stage: 'completed' });
     expect(
       (
         await db.query(
           `select action from app_private.audit_events
-      where restaurant_id=$1 and action='restaurant_removal_sanity_manual_confirmed_by_operator'`,
+      where restaurant_id=$1 and action='restaurant_removal_sanity_manual_verified'`,
           [restaurant],
         )
       ).rows,
-    ).toEqual([{ action: 'restaurant_removal_sanity_manual_confirmed_by_operator' }]);
+    ).toEqual([{ action: 'restaurant_removal_sanity_manual_verified' }]);
     expect(
       (
         await db.query('select id from public.restaurants where id=any($1) order by id', [

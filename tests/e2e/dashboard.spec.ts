@@ -1156,7 +1156,12 @@ test('Administración recupera un borrado parcial de sus checkpoints y usa un se
     'Error',
   );
   await expect(panel.getByRole('alert')).toContainText('SANITY_PROVISIONER_TOKEN');
-  await expect(panel.getByRole('button', { name: 'Continuar eliminación' })).toBeEnabled();
+  await expect(
+    panel.getByRole('link', { name: 'Abrir proyecto en Sanity Manage ↗' }),
+  ).toHaveAttribute('href', 'https://www.sanity.io/manage/project/pfixture');
+  await expect(
+    panel.getByRole('button', { name: 'Verificar eliminación y continuar' }),
+  ).toBeEnabled();
   await page.screenshot({
     path: test.info().outputPath('administracion-eliminacion.png'),
     fullPage: true,
