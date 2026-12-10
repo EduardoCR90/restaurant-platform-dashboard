@@ -56,12 +56,12 @@ export function RestaurantLanguages({ id }: { id: string }) {
       }
     }
     void read();
-    const timer = pending ? window.setInterval(() => void read(), 8000) : undefined;
+    const timer = pending || busy ? window.setInterval(() => void read(), 8000) : undefined;
     return () => {
       current = false;
       if (timer !== undefined) window.clearInterval(timer);
     };
-  }, [id, pending]);
+  }, [id, pending, busy]);
   async function configure(language: AdditionalLanguage, enabled: boolean) {
     setBusy(language);
     setError('');

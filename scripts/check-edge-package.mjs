@@ -283,7 +283,7 @@ try {
     );
   }
   assert.deepEqual(requestErrors, []);
-  assert.equal(uploads.size, 6);
+  assert.deepEqual([...uploads.keys()].sort(), Object.keys(expected).sort());
   console.log(
     'Sin contacto con Supabase real, sin despliegue y sin escrituras de contenido o base de datos.',
   );
