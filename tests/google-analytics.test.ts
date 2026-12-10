@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
-import { fetchReport } from '../supabase/functions/_shared/google-analytics';
+import { generateKeyPairSync } from 'node:crypto';
+import { fetchReport, googleAnalytics } from '../supabase/functions/_shared/google-analytics';
 
 const row = (dimensions: string[], metrics: number[]) => ({
   dimensionValues: dimensions.map((value) => ({ value })),
@@ -46,4 +47,42 @@ it('requests two bounded batches and preserves distinct visitor totals, actual p
     { name: 'current', startDate: '30daysAgo', endDate: 'yesterday' },
     { name: 'previous', startDate: '60daysAgo', endDate: '31daysAgo' },
   ]);
+});
+
+it('recovers the exact manually created stream secret without creating another', async () => {
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const stream = 'properties/100/dataStreams/200';
+  const displayName = 'CodeCanario private transport';
+  const path = stream + '/measurementProtocolSecrets';
+  const name = path + '/secret_1';
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ access_token: 'fixture', expires_in: 3600 }))
+    .mockResolvedValueOnce(Response.json({ measurementProtocolSecrets: [{ displayName, name }] }))
+    .mockResolvedValueOnce(
+      Response.json({ displayName, name, secretValue: 'fixture-secret-value' }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        measurementProtocolSecrets: [{ displayName, name: name.replace('/200/', '/300/') }],
+      }),
+    );
+  const env = {
+    GOOGLE_ANALYTICS_ACCOUNT_ID: '101',
+    GOOGLE_ANALYTICS_CREDENTIALS: JSON.stringify({
+      client_email: 'fixture@example.com',
+      private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+    }),
+  };
+  const provider = googleAnalytics((key) => env[key as keyof typeof env], request);
+  expect(await provider.findTransportSecret(stream)).toBe('fixture-secret-value');
+  await expect(provider.findTransportSecret(stream)).rejects.toMatchObject({ status: 409 });
+  expect(
+    request.mock.calls.slice(1).map(([url, options]) => [String(url), options.method]),
+  ).toEqual(
+    [path, name, path].map((resource) => [
+      'https://analyticsadmin.googleapis.com/v1beta/' + resource,
+      'GET',
+    ]),
+  );
 });
