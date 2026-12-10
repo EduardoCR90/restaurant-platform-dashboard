@@ -15,8 +15,9 @@ resuelven desde Supabase.
   la integración requiere revisión, el alta del restaurante puede completarse
   y Super Admin puede reanudarla en Vista general.
 - En una instancia existente, instala el template v0.8.0 o posterior,
-  confirma su build y desde Vista general pulsa **Preparar o reanudar
-  analítica**. La zona horaria predeterminada es Atlantic/Canary. En el alta
+  confirma su build. Una instancia aprovisionada por la plataforma comienza la
+  configuración tras una publicación aprobada. Si queda pendiente, Super Admin
+  puede pulsar **Preparar o reanudar analítica** desde Vista general. La zona horaria predeterminada es Atlantic/Canary. En el alta
   de una web existente se puede suministrar la zona IANA del restaurante.
 - El backend comprueba la cuenta, el identificador interno del restaurante,
   la propiedad y su flujo antes de escribir en Google. Si un POST queda con

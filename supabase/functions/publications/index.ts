@@ -1,4 +1,8 @@
-import { syncAnalyticsDomain, runAnalyticsInBackground } from '../_shared/restaurant-analytics.ts';
+import {
+  startAnalyticsForApprovedWebsite,
+  syncAnalyticsDomain,
+  runAnalyticsInBackground,
+} from '../_shared/restaurant-analytics.ts';
 import { legalId } from '../../../shared/legal.ts';
 import { z } from 'zod';
 import { authenticate } from '../_shared/auth.ts';
@@ -56,6 +60,14 @@ Deno.serve(
               })
             ).error,
           );
+        }
+        if (report.phase === 'succeeded' && report.template) {
+          const [major, minor] = report.template.version.split('.').map(Number);
+          if (major > 0 || minor >= 8) {
+            void runAnalyticsInBackground(
+              startAnalyticsForApprovedWebsite(db, target.restaurant_id, claims.repository),
+            );
+          }
         }
         if (report.phase === 'succeeded' && report.siteUrl) {
           const { data: domain, error: domainError } = await db

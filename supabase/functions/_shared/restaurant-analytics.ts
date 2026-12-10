@@ -423,3 +423,22 @@ export async function syncAnalyticsDomain(
     await request('domain_error');
   }
 }
+
+// Called only after the registered repository has reported an approved deployment via OIDC.
+export async function startAnalyticsForApprovedWebsite(
+  db: SupabaseClient,
+  restaurantId: string,
+  repository: string,
+) {
+  const provision = await db
+    .from('restaurant_provisioning_jobs')
+    .select('created_by')
+    .eq('restaurant_id', restaurantId)
+    .eq('repository', repository)
+    .eq('status', 'succeeded')
+    .eq('stage', 'completed')
+    .maybeSingle();
+  if (provision.error || !provision.data) return;
+  const service = restaurantAnalytics(db, restaurantId, provision.data.created_by);
+  if ((await service.technicalState()) === 'pending') await service.configure();
+}
