@@ -43,6 +43,7 @@ beforeAll(async () => {
     '20261202105452_lifecycle_recreation.sql',
     '20261204194132_provisioning_progress_and_domain.sql',
     '20261210110529_hybrid_restaurant_removal.sql',
+    '20261210114431_restaurant_removal_dns_closure.sql',
   ])
     await db.exec(await readFile(`supabase/migrations/${migration}`, 'utf8'));
   await db.exec(`insert into auth.users values('${admin}','admin@example.com'),('${client}','client@example.com'),('${outsider}','other@example.com');
@@ -647,4 +648,67 @@ describe('eliminación SQL sobre fixtures aislados', () => {
       ).rows,
     ).toEqual([{ total: 0 }]);
   });
+});
+
+it('cierra DNS en la auditoría sin reabrir el borrado y conserva expedientes sin dominio', async () => {
+  const withDns = id(931);
+  const withoutDns = id(932);
+  const unfinished = id(933);
+  await db.query(
+    `insert into app_private.restaurant_removals (restaurant_id,slug,actor_id,plan,stage,available_at)
+     values ($1,'with-dns',$4,jsonb_build_object('domain','dns.example.test'),'completed',now()),
+            ($2,'without-dns',$4,jsonb_build_object('domain',null),'completed',now()),
+            ($3,'unfinished',$4,jsonb_build_object('domain','other.example.test'),'sanity',now())`,
+    [withDns, withoutDns, unfinished, admin],
+  );
+  const statement = 'select public.admin_restaurant_removal_records($1,$2,$3,0) as result';
+  const records = async (operation: string, target: string | null = null, actor = admin) =>
+    (await db.query<{ result: unknown }>(statement, [actor, operation, target])).rows[0].result;
+  await expect(asUser(client, () => db.query(statement, [admin, 'history', null]))).rejects.toThrow(
+    /permission denied/,
+  );
+  await expect(records('history', null, client)).rejects.toThrow(/Forbidden/);
+  await expect(records('confirm_dns', withDns, client)).rejects.toThrow(/Forbidden/);
+  await expect(records('confirm_dns', unfinished)).rejects.toThrow(/No pending DNS closure/);
+  await expect(records('confirm_dns', withoutDns)).rejects.toThrow(/No pending DNS closure/);
+  const pending = {
+    plan: { domain: 'dns.example.test' },
+    stage: 'completed',
+    dns_confirmed_at: null,
+  };
+  expect(await records('list')).toEqual(expect.arrayContaining([expect.objectContaining(pending)]));
+  const closure = await records('confirm_dns', withDns);
+  expect(closure).toMatchObject({
+    stage: 'completed',
+    technical_completed_at: expect.any(String),
+    dns_confirmed_at: expect.any(String),
+  });
+  expect(await records('confirm_dns', withDns)).toEqual(closure);
+  const open = await records('list');
+  expect(JSON.stringify(open)).not.toContain('dns.example.test');
+  expect(JSON.stringify(open)).toContain('other.example.test');
+  expect(open).not.toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ plan: { domain: null }, stage: 'completed' }),
+    ]),
+  );
+  const history = await records('history');
+  expect(history).toEqual(
+    expect.arrayContaining([
+      closure,
+      expect.objectContaining({
+        plan: { domain: null },
+        stage: 'completed',
+        dns_confirmed_at: null,
+      }),
+    ]),
+  );
+  expect(
+    (
+      await db.query(
+        `select actor_id,action from app_private.audit_events where restaurant_id=$1`,
+        [withDns],
+      )
+    ).rows,
+  ).toEqual([{ actor_id: admin, action: 'restaurant_removal_dns_confirmed' }]);
 });

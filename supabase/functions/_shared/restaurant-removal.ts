@@ -15,13 +15,23 @@ import {
 } from './provisioning-backoff.ts';
 
 type Operation =
-  'list' | 'preview' | 'start' | 'claim' | 'advance' | 'fail' | 'confirm_sanity' | 'record_github';
+  | 'list'
+  | 'preview'
+  | 'start'
+  | 'claim'
+  | 'advance'
+  | 'fail'
+  | 'confirm_sanity'
+  | 'record_github'
+  | 'history'
+  | 'confirm_dns';
 type Args = {
   target?: string;
   confirmation?: string;
   digest?: string;
   lease?: string;
   outcome?: string;
+  page_offset?: number;
   expected_stage?: 'github' | 'sanity' | 'database';
 };
 
@@ -352,6 +362,10 @@ export async function executeRestaurantRemoval(
   const request = removalRequest.parse(raw);
   const { rpc, providers } = dependencies;
   if (request.operation === 'removal_list') return z.array(removalJob).parse(await rpc('list'));
+  if (request.operation === 'removal_history')
+    return z.array(removalJob).parse(await rpc('history', { page_offset: request.payload.offset }));
+  if (request.operation === 'removal_confirm_dns')
+    return removalJob.parse(await rpc('confirm_dns', { target: request.payload.restaurant_id }));
   const target = request.payload.restaurant_id;
   if (request.operation === 'removal_preview')
     return removalPreview.parse(await rpc('preview', { target }));

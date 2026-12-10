@@ -955,6 +955,7 @@ test('la administración no ofrece eliminación al propietario', async ({ page }
   await page.goto('/administration');
   await expect(page.getByText('Requiere Super Admin.')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Eliminar un restaurante' })).toHaveCount(0);
+  await expect(page.getByText('Historial de eliminaciones', { exact: true })).toHaveCount(0);
 });
 
 test('el propietario configura y publica sus propios datos legales con el módulo editorial desactivado', async ({
@@ -1195,4 +1196,80 @@ test('Administración recupera un borrado parcial de sus checkpoints y usa un se
   await expect(page.getByRole('heading', { name: 'Blog' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Reservas' })).toHaveCount(0);
   expect([...new Set(calls)]).toEqual(['removal_list', 'removal_verify_sanity']);
+});
+
+test('el Super Admin confirma el DNS de un expediente previo y lo consulta en el historial', async ({
+  page,
+}) => {
+  await mockedWorkspace(page, true);
+  await page.route('**/rest/v1/restaurants?*', (route) =>
+    route.fulfill({
+      json: [{ id: restaurantId, name: 'Restaurante de prueba', slug: 'test', status: 'active' }],
+    }),
+  );
+  let closed = false;
+  const job = {
+    plan: {
+      restaurant_id: b,
+      slug: 'second',
+      name: 'Segundo restaurante',
+      project_id: 'pfixture',
+      dataset: 'production',
+      repository: 'owner/second-fixture',
+      repository_id: '123',
+      domain: 'www.restaurante.example',
+      blocked: null,
+      memberships: 1,
+      invitations: 1,
+    },
+    stage: 'completed',
+    attempts: 2,
+    available_at: '2026-12-10T10:00:00Z',
+    updated_at: '2026-12-10T10:00:00Z',
+    busy: false,
+    error_code: null,
+    created_at: '2026-12-10T09:00:00Z',
+    technical_completed_at: '2026-12-10T10:00:00Z',
+    dns_confirmed_at: null as string | null,
+  };
+  const withoutDomain = {
+    ...job,
+    plan: {
+      ...job.plan,
+      restaurant_id: '00000000-0000-4000-8000-000000000221',
+      slug: 'local',
+      name: 'Sin dominio',
+      domain: null,
+      repository: null,
+      repository_id: null,
+    },
+  };
+  const calls: string[] = [];
+  await page.route('**/functions/v1/platform-admin', async (route) => {
+    const { operation, payload } = route.request().postDataJSON();
+    calls.push(operation);
+    if (operation === 'removal_list') return route.fulfill({ json: closed ? [] : [job] });
+    if (operation === 'removal_history') return route.fulfill({ json: [job, withoutDomain] });
+    expect(operation).toBe('removal_confirm_dns');
+    expect(payload).toEqual({ restaurant_id: b });
+    closed = true;
+    job.dns_confirmed_at = '2026-12-10T11:00:00Z';
+    return route.fulfill({ json: job });
+  });
+  await page.goto('/administration');
+  const selector = page.getByLabel('Restaurante', { exact: true });
+  await expect(selector).toHaveValue(b);
+  await expect(page.getByText('Eliminación técnica completada', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Confirmar retirada de DNS' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Restaurante eliminado correctamente' }),
+  ).toBeVisible();
+  await expect(selector.locator('option[value="' + b + '"]')).toHaveCount(0);
+  await page.getByText('Historial de eliminaciones', { exact: true }).click();
+  await page.getByText('Segundo restaurante', { exact: true }).click();
+  await expect(page.getByText(/Retirada confirmada el/)).toBeVisible();
+  await expect(page.getByText('owner/second-fixture', { exact: false })).toBeVisible();
+  await page.getByText('Sin dominio', { exact: true }).click();
+  await expect(page.getByText('No aplica', { exact: true })).toBeVisible();
+  expect([...new Set(calls)]).toEqual(['removal_list', 'removal_confirm_dns', 'removal_history']);
 });

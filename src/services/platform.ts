@@ -341,6 +341,19 @@ export async function listRestaurantRemovals() {
   const request = removalRequest.parse({ operation: 'removal_list' });
   return z.array(removalJob).parse(await invoke('platform-admin', request));
 }
+export async function loadRestaurantRemovalHistory(offset: number) {
+  const request = removalRequest.parse({ operation: 'removal_history', payload: { offset } });
+  return z.array(removalJob).parse(await invoke('platform-admin', request));
+}
+
+export async function confirmRestaurantRemovalDns(restaurantId: string) {
+  const request = removalRequest.parse({
+    operation: 'removal_confirm_dns',
+    payload: { restaurant_id: restaurantId },
+  });
+  return removalJob.parse(await invoke('platform-admin', request));
+}
+
 export async function previewRestaurantRemoval(
   input: Extract<RemovalRequest, { operation: 'removal_preview' | 'removal_start' }>,
 ) {

@@ -1,8 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Feedback } from '../../components/Feedback';
-import { previewRestaurantRemoval, resumeRestaurantRemoval } from '../../services/platform';
+import {
+  confirmRestaurantRemovalDns,
+  previewRestaurantRemoval,
+  resumeRestaurantRemoval,
+} from '../../services/platform';
 import { useRestaurant } from '../restaurants/RestaurantProvider';
-import type { RemovalError, RemovalJob, RemovalPlan } from '../../../shared/restaurant-removal';
+import {
+  removalDnsPending,
+  type RemovalError,
+  type RemovalJob,
+  type RemovalPlan,
+} from '../../../shared/restaurant-removal';
 
 const blockedReasons = {
   protected: 'Este restaurante está protegido por una restricción de la plataforma.',
@@ -24,10 +33,10 @@ const stages = {
   github: 'Repositorio y GitHub Pages pendientes',
   sanity: 'Eliminar proyecto Sanity manualmente',
   database: 'Datos en Supabase pendientes',
-  completed: 'Eliminación completada',
+  completed: 'Eliminación técnica completada',
 };
 
-function Inventory({ plan }: { plan: RemovalPlan }) {
+export function RemovalInventory({ plan }: { plan: RemovalPlan }) {
   return (
     <dl className="admin-inventory">
       <div>
@@ -117,18 +126,19 @@ function Timeline({ job, remaining }: { job: RemovalJob; remaining: number }) {
       detail: job.plan.project_id,
     },
     { label: 'Limpieza de Supabase', status: external(2, true) },
-    ...(job.plan.domain
-      ? [
-          {
-            label: 'DNS del dominio',
-            status: index === 3 ? 'Requiere intervención manual' : 'Pendiente',
-            detail:
-              index === 3
-                ? `Retira en tu proveedor DNS el registro que apunta a GitHub Pages para ${job.plan.domain}.`
-                : job.plan.domain,
-          },
-        ]
-      : []),
+    {
+      label: 'DNS del dominio',
+      status: !job.plan.domain
+        ? 'No aplica'
+        : job.dns_confirmed_at
+          ? 'Completado'
+          : index === 3
+            ? 'Requiere intervención manual'
+            : 'Pendiente',
+      detail: removalDnsPending(job)
+        ? `Retira en tu proveedor DNS el registro que apunta a GitHub Pages para ${job.plan.domain}.`
+        : job.plan.domain,
+    },
   ];
   return (
     <ol className="removal-timeline">
@@ -271,7 +281,7 @@ export function RestaurantRemovalPanel({
       <Feedback error={error} message={message} />
       {preview && !current && (
         <div>
-          <Inventory plan={preview.plan} />
+          <RemovalInventory plan={preview.plan} />
           {preview.plan.blocked ? (
             <p role="status">{blockedReasons[preview.plan.blocked]}</p>
           ) : (
@@ -349,6 +359,24 @@ export function RestaurantRemovalPanel({
               {removalError(current)}
             </p>
           )}
+          {removalDnsPending(current) && (
+            <div className="removal-inventory">
+              <p>
+                Confirma que ya no hay registros para este dominio. Si nunca los configuraste,
+                también puedes cerrar este paso.
+              </p>
+              <button
+                type="button"
+                className="primary"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => onJob(await confirmRestaurantRemovalDns(target)))
+                }
+              >
+                Confirmar retirada de DNS
+              </button>
+            </div>
+          )}
           {current.stage !== 'completed' && (
             <>
               {current.busy && (
@@ -381,7 +409,7 @@ export function RestaurantRemovalPanel({
           )}
           <details className="removal-inventory">
             <summary>Ver inventario del expediente</summary>
-            <Inventory plan={current.plan} />
+            <RemovalInventory plan={current.plan} />
           </details>
         </div>
       )}

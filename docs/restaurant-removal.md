@@ -21,3 +21,9 @@ GitHub exige administración con permiso de escritura o `delete_repo` con un tok
 Después de completar la limpieza, el slug puede usarse en un alta nueva. El expediente conserva las solicitudes y las identidades de proveedor retiradas. Reenviar una solicitud anterior o volver a asociar esos recursos se rechaza.
 
 La [reconciliación operativa de temporalWeb](https://github.com/EduardoCR90/restaurant-platform-dashboard/pull/46) queda como antecedente. El flujo ordinario se gestiona íntegramente desde el dashboard y Sanity Manage.
+
+## Cierre de DNS e historial
+
+Tras la limpieza de Supabase, el expediente muestra **Eliminación técnica completada**. Si tenía un dominio asociado, retira solo sus registros DNS y pulsa **Confirmar retirada de DNS**. Si nunca se configuraron, usa ese mismo botón para confirmar que no quedan registros. La confirmación del Super Admin se registra una sola vez, con su fecha, en la auditoría. No contacta con ningún proveedor.
+
+Los expedientes sin dominio se cierran al terminar la limpieza técnica. Una vez cerrado, el expediente deja de aparecer en el selector y permanece en **Administración → Historial de eliminaciones** con su inventario, fechas y estado de DNS. Los expedientes antiguos con limpieza completada y un dominio pendiente se pueden cerrar desde el selector sin volver a ejecutar el borrado.

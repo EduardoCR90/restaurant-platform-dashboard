@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { adminRequest, modules, roles, type ModuleKey } from '../../../shared/access';
 import type { RestaurantProvisioningJob } from '../../../shared/restaurant-provisioning';
-import type { RemovalJob } from '../../../shared/restaurant-removal';
+import { removalClosed, type RemovalJob } from '../../../shared/restaurant-removal';
 import { Feedback } from '../../components/Feedback';
 import {
   adminOperation,
@@ -13,6 +13,7 @@ import {
 import { useRestaurant } from '../restaurants/RestaurantProvider';
 import { RestaurantProvisioningPanel } from './RestaurantProvisioningPanel';
 import { RestaurantRemovalPanel } from './RestaurantRemovalPanel';
+import { RestaurantRemovalHistory } from './RestaurantRemovalHistory';
 import { WebsiteVersions } from './WebsiteVersions';
 
 const statusLabels = {
@@ -38,15 +39,18 @@ function Section({
   icon,
   description,
   attention,
+  lazy = false,
   children,
 }: {
   title: string;
   icon: string;
   description: string;
   attention?: boolean;
+  lazy?: boolean;
   children: ReactNode;
 }) {
   const [opened, setOpened] = useState<boolean>();
+  const [visited, setVisited] = useState(false);
   return (
     <details
       className="admin-section"
@@ -54,6 +58,7 @@ function Section({
       onToggle={(event) => {
         const next = event.currentTarget.open;
         if (next !== (opened ?? !!attention)) setOpened(next);
+        if (lazy && next) setVisited(true);
       }}
     >
       <summary>
@@ -73,7 +78,7 @@ function Section({
           ⌄
         </span>
       </summary>
-      <div className="admin-section-body">{children}</div>
+      <div className="admin-section-body">{(!lazy || visited) && children}</div>
     </details>
   );
 }
@@ -237,6 +242,8 @@ export function AdminPage() {
   const admin = ctx.data?.admin === true;
   const [selection, setSelection] = useState<string>();
   const [jobs, setJobs] = useState<RemovalJob[]>([]);
+  const [historyVersion, setHistoryVersion] = useState(0);
+  const [closureNotice, setClosureNotice] = useState('');
   const [provisioningJobs, setProvisioningJobs] = useState<RestaurantProvisioningJob[]>([]);
   const [jobsError, setJobsError] = useState('');
   const [verifying, setVerifying] = useState(true);
@@ -264,17 +271,7 @@ export function AdminPage() {
     const timeout = window.setTimeout(() => {
       void listRestaurantRemovals()
         .then((items) => {
-          if (active)
-            setJobs((previous) =>
-              previous.map((entry) => {
-                const latest = items.find(
-                  (item) => item.plan.restaurant_id === entry.plan.restaurant_id,
-                );
-                return latest && Date.parse(latest.updated_at) >= Date.parse(entry.updated_at)
-                  ? latest
-                  : entry;
-              }),
-            );
+          if (active) setJobs(items);
         })
         .catch(() => {
           if (active) setJobsError('No se pudo actualizar el expediente. Usa Actualizar estado.');
@@ -286,9 +283,13 @@ export function AdminPage() {
     };
   }, [admin, jobs, runningRemoval]);
   if (!admin || !ctx.data) return <p role="alert">Requiere Super Admin.</p>;
+  const selectedIsAvailable =
+    selection === '' ||
+    ctx.data.restaurants.some((item) => item.id === selection) ||
+    jobs.some((item) => item.plan.restaurant_id === selection);
   const target =
-    selection ??
-    jobs.find((job) => job.stage !== 'completed')?.plan.restaurant_id ??
+    (selectedIsAvailable ? selection : undefined) ??
+    jobs[0]?.plan.restaurant_id ??
     ctx.restaurant?.id ??
     '';
   const restaurant: Restaurant | undefined = ctx.data.restaurants.find(
@@ -302,12 +303,20 @@ export function AdminPage() {
     ['running', 'awaiting', 'failed', 'manual_review'].includes(item.status),
   );
   function onJob(result: RemovalJob) {
-    setSelection(result.plan.restaurant_id);
+    const id = result.plan.restaurant_id;
+    const closed = removalClosed(result);
     setJobsError('');
+    if (closed) {
+      setSelection((selected) => (selected === id ? undefined : selected));
+      setClosureNotice(`Restaurante eliminado correctamente. ${result.plan.name}`);
+    } else {
+      setSelection(id);
+    }
     setJobs((items) => [
-      result,
-      ...items.filter((item) => item.plan.restaurant_id !== result.plan.restaurant_id),
+      ...(closed ? [] : [result]),
+      ...items.filter((item) => item.plan.restaurant_id !== id),
     ]);
+    if (result.stage === 'completed') setHistoryVersion((value) => value + 1);
   }
   return (
     <div className="admin-page">
@@ -345,7 +354,7 @@ export function AdminPage() {
             </span>
           </p>
         )}
-        <Feedback error={jobsError} />
+        <Feedback error={jobsError} message={closureNotice} />
       </div>
       <Section
         title="Altas de restaurantes"
@@ -550,11 +559,19 @@ export function AdminPage() {
           title="Eliminar restaurante"
           icon="−"
           description="Revisa los recursos y sigue la eliminación por etapas."
-          attention={!!job && job.stage !== 'completed'}
+          attention={!!job && !removalClosed(job)}
         >
           <RestaurantRemovalPanel key={target} target={target} current={job} onJob={onJob} />
         </Section>
       )}
+      <Section
+        title="Historial de eliminaciones"
+        icon="≡"
+        description="Consulta recursos eliminados, fechas y cierre de DNS."
+        lazy
+      >
+        <RestaurantRemovalHistory revision={historyVersion} />
+      </Section>
     </div>
   );
 }

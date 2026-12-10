@@ -39,9 +39,17 @@ Deno.serve(
             operation === 'claim' ||
             operation === 'confirm_sanity' ||
             operation === 'record_github';
-          const { data, error, status } = hybridStep
-            ? await admin.rpc('admin_restaurant_hybrid_step', { actor: user.id, ...args })
-            : await admin.rpc('admin_restaurant_removal', { actor: user.id, operation, ...args });
+          const records =
+            operation === 'list' || operation === 'history' || operation === 'confirm_dns';
+          const { data, error, status } = records
+            ? await admin.rpc('admin_restaurant_removal_records', {
+                actor: user.id,
+                operation,
+                ...args,
+              })
+            : hybridStep
+              ? await admin.rpc('admin_restaurant_hybrid_step', { actor: user.id, ...args })
+              : await admin.rpc('admin_restaurant_removal', { actor: user.id, operation, ...args });
 
           if (error || data == null) {
             if (isTemporaryProvisioningDatabaseError(error, status))
@@ -54,8 +62,10 @@ Deno.serve(
             )
               throw new RemovalFailure('database');
             throw new HttpError(
-              409,
-              'No se pudo confirmar la eliminación. Actualiza el resumen y revisa el estado.',
+              error?.code === '42501' ? 403 : 409,
+              operation === 'confirm_dns'
+                ? 'No se pudo confirmar la retirada de DNS. Comprueba que la eliminación técnica haya terminado.'
+                : 'No se pudo consultar o continuar la eliminación. Actualiza el resumen y revisa el estado.',
             );
           }
           return data;
