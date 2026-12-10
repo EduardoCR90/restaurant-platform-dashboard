@@ -289,7 +289,7 @@ export function AnalyticsPanel({ id, admin }: { id: string; admin: boolean }) {
   }
   const info = value && status[value.state];
   const canConfigure =
-    admin && value && ['pending', 'review', 'temporary_error', 'deploying'].includes(value.state);
+    admin && value && ['pending', 'preparing', 'review', 'temporary_error'].includes(value.state);
   return (
     <section className="web-analytics" aria-labelledby="analytics-title">
       <div className="analytics-heading">

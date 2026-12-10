@@ -21,6 +21,7 @@ const integration = z.object({
   provider_uri: z.string().nullable(),
   enabled_at: z.string().nullable(),
   checkpoint: z.string(),
+  updated_at: z.string(),
 });
 const contextSchema = z.object({
   state: z.enum([
@@ -42,6 +43,7 @@ const contextSchema = z.object({
   can_retry: z.boolean().optional(),
 });
 const label = (id: string) => 'CodeCanario · ' + id;
+const deploymentIsStale = (updated: string) => Date.now() - Date.parse(updated) > 10 * 60_000;
 const env = (name: string) => Deno.env.get(name);
 type Context = z.infer<typeof contextSchema>;
 
@@ -104,8 +106,9 @@ export function restaurantAnalytics(db: SupabaseClient, restaurantId: string, ac
         return { state: 'collecting' };
       if (current.state === 'deploying' && row.provider_uri === site.site_url) {
         const deployment = await checkEvidence(row.fingerprint);
-        if (deployment !== 'failed')
-          return { state: deployment === 'confirmed' ? 'collecting' : 'deploying' };
+        if (deployment === 'confirmed') return { state: 'collecting' };
+        if (deployment !== 'failed' && !deploymentIsStale(row.updated_at))
+          return { state: 'deploying' };
       }
       const provider = googleAnalytics(env);
       const streamOrigin = new URL(site.site_url).origin;
@@ -275,7 +278,8 @@ export function restaurantAnalytics(db: SupabaseClient, restaurantId: string, ac
     if (c.state === 'deploying') {
       // Only a privileged actor can update technical state. Readers can use confirmed evidence.
       const evidence = await checkEvidence(c.integration?.fingerprint ?? null);
-      if (evidence === 'failed') return { state: 'temporary_error' };
+      if (evidence === 'failed' || (c.integration && deploymentIsStale(c.integration.updated_at)))
+        return { state: 'temporary_error' };
       if (evidence === 'confirmed') return { state: 'collecting' };
     }
     if (c.state !== 'ready' || !c.integration?.property_name) return response(c);
