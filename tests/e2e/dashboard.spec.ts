@@ -265,9 +265,7 @@ test('selección autorizada, edición, guardado y publicación (API de ensayo)',
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Hola, Equipo de prueba.' })).toBeVisible();
   await page.screenshot({ path: 'test-results/dashboard-desktop.png', fullPage: true });
-  await page
-    .getByRole('link', { name: 'El contenido de tu web Páginas, bloques e imágenes ↗' })
-    .click();
+  await page.goto('/content/page');
   await page.getByRole('link', { name: /^Experiencias Publicado/ }).click();
   await page.getByRole('textbox', { name: /^Título\s*\*$/ }).fill('Nueva experiencia');
   await page.getByRole('button', { name: 'Guardar borrador' }).click();
@@ -1463,4 +1461,76 @@ test('el idioma muestra el progreso real y confirma la retirada y la reactivaci�
   await expect(page.getByRole('region', { name: 'Consumo de traducción' })).toContainText(
     'Restaurante1.218 caracteres',
   );
+});
+
+test('Vista general presenta analítica por periodo con datos agregados y cabe en móvil', async ({
+  page,
+}) => {
+  await mockedWorkspace(page);
+  const periods: number[] = [];
+  await page.route('**/functions/v1/analytics', async (route) => {
+    const input = route.request().postDataJSON();
+    expect(input).toMatchObject({ action: 'report', restaurantId });
+    expect(input.propertyId).toBeUndefined();
+    periods.push(input.period);
+    return route.fulfill({
+      json: {
+        state: 'available',
+        updatedAt: '2026-12-10T20:00:00Z',
+        report: {
+          current: {
+            visitors: input.period === 30 ? 234 : 21,
+            visits: 302,
+            views: 589,
+            contacts: 12,
+          },
+          previous: { visitors: 180, visits: 267, views: 500, contacts: 8 },
+          series: [
+            { date: '20261208', visitors: 20, visits: 40 },
+            { date: '20261209', visitors: 22, visits: 45 },
+          ],
+          countries: [
+            { label: 'España', count: 200 },
+            { label: 'Reino Unido', count: 34 },
+          ],
+          devices: [
+            { label: 'mobile', count: 200 },
+            { label: 'desktop', count: 102 },
+          ],
+          channels: [
+            { label: 'organic', count: 180 },
+            { label: 'direct', count: 122 },
+          ],
+          pages: [
+            { label: 'carta', count: 210 },
+            { label: 'inicio', count: 379 },
+          ],
+          languages: [
+            { label: 'es', count: 210 },
+            { label: 'en', count: 92 },
+          ],
+          contacts: [
+            { label: 'click_whatsapp', count: 9 },
+            { label: 'click_phone', count: 3 },
+          ],
+          menuViews: 210,
+        },
+      },
+    });
+  });
+  await page.goto('/');
+  const panel = page.getByRole('region', { name: 'Analíticas web' });
+  await expect(panel.getByText('234', { exact: true })).toBeVisible();
+  await expect(
+    panel.getByRole('img', { name: 'Evolución diaria de visitantes y visitas' }),
+  ).toBeVisible();
+  await expect(page.getByText('Lo esencial, a mano')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Preparar o reanudar analítica' })).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/analytics-desktop.png', fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await panel.getByLabel('Periodo').selectOption('7');
+  await expect(panel.getByText('21', { exact: true })).toBeVisible();
+  expect([...new Set(periods)]).toEqual([30, 7]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: 'test-results/analytics-mobile.png', fullPage: true });
 });

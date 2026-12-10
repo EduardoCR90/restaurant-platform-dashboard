@@ -1,3 +1,4 @@
+import { analyticsResponse, type AnalyticsPeriod } from '../../shared/analytics';
 import { translationUsageSummary } from '../../shared/translation-usage';
 import {
   removalJob,
@@ -375,5 +376,17 @@ export async function editorialTranslations(input: Record<string, unknown>) {
 export async function fetchTranslationUsage(restaurantId: string) {
   return translationUsageSummary.parse(
     await editorialTranslations({ action: 'usage', restaurantId }),
+  );
+}
+
+export async function fetchAnalytics(restaurantId: string, period: AnalyticsPeriod) {
+  return analyticsResponse.parse(
+    await invoke('analytics', { action: 'report', restaurantId, period }),
+  );
+}
+
+export async function configureAnalytics(restaurantId: string, timezone?: string) {
+  return analyticsResponse.parse(
+    await invoke('analytics', { action: 'configure', restaurantId, timezone }),
   );
 }

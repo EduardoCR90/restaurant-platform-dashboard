@@ -357,6 +357,7 @@ export async function executeRestaurantRemoval(
     rpc(operation: Operation, args?: Args): Promise<unknown>;
     providers: ReturnType<typeof restaurantRemovalProviders>;
     wait?: ProvisioningSleep;
+    archiveAnalytics?(restaurantId: string, lease: string): Promise<void>;
   },
 ) {
   const request = removalRequest.parse(raw);
@@ -439,7 +440,10 @@ export async function executeRestaurantRemoval(
       await providers.sanityAbsent(job.plan);
       job = await advance('sanity');
     }
-    if (job.stage === 'database') job = await advance('database');
+    if (job.stage === 'database') {
+      await dependencies.archiveAnalytics?.(target, lease);
+      job = await advance('database');
+    }
     return job;
   } catch (error) {
     const outcome = error instanceof RemovalFailure ? error.code : 'database';

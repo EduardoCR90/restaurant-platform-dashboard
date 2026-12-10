@@ -1,3 +1,5 @@
+import { restaurantAnalytics, runAnalyticsInBackground } from '../_shared/restaurant-analytics.ts';
+import { AnalyticsProviderError } from '../_shared/google-analytics.ts';
 import { managedEditorialStore } from '../_shared/managed-editorial-store.ts';
 import { githubManagement, githubProvisioningConfiguration } from '../_shared/github-management.ts';
 import { directoryRequest } from '../../../shared/user-directory.ts';
@@ -34,6 +36,17 @@ Deno.serve(
     ) {
       return executeRestaurantRemoval(raw, {
         providers: restaurantRemovalProviders((name) => Deno.env.get(name)),
+        async archiveAnalytics(restaurantId, lease) {
+          try {
+            await restaurantAnalytics(admin, restaurantId, user.id).retire(lease);
+          } catch (error) {
+            throw new RemovalFailure(
+              error instanceof AnalyticsProviderError && [401, 403].includes(error.status)
+                ? 'permissions'
+                : 'unverified',
+            );
+          }
+        },
         async rpc(operation, args = {}) {
           const hybridStep =
             operation === 'claim' ||
@@ -271,6 +284,17 @@ Deno.serve(
         throw new HttpError(
           502,
           'Se guardó el cambio del módulo. Repite la misma acción para sincronizar la web y solicitar el despliegue.',
+        );
+      }
+    }
+    if (input.operation === 'restaurant_status') {
+      const analytics = restaurantAnalytics(admin, input.payload.restaurant_id, user.id);
+      if (input.payload.status === 'suspended') void runAnalyticsInBackground(analytics.suspend());
+      if (input.payload.status === 'active') {
+        void runAnalyticsInBackground(
+          analytics
+            .technicalState()
+            .then((state) => (state === 'suspended' ? analytics.configure() : undefined)),
         );
       }
     }

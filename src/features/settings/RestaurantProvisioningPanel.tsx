@@ -278,11 +278,13 @@ export function RestaurantProvisioningPanel({
           client_role: role,
           template: { template_key, version },
           visual: { preset },
-          modules: moduleNames.map((key) => ({
-            key,
-            granted: enabledModules.includes(key),
-            enabled: enabledModules.includes(key),
-          })),
+          modules: moduleNames
+            .filter((key) => key !== 'analytics')
+            .map((key) => ({
+              key,
+              granted: enabledModules.includes(key),
+              enabled: enabledModules.includes(key),
+            })),
           ...(domain ? { domain: { hostname: domain.toLowerCase(), mode: domainMode } } : {}),
         },
       });
@@ -520,6 +522,25 @@ export function RestaurantProvisioningPanel({
                     );
                   })}
               </ol>
+              {progress?.analyticsState && (
+                <StatusBanner
+                  tone={
+                    progress.analyticsState === 'ready'
+                      ? 'success'
+                      : ['review', 'temporary_error'].includes(progress.analyticsState)
+                        ? 'pending'
+                        : 'progress'
+                  }
+                  title="Analítica web"
+                  description={
+                    progress.analyticsState === 'ready'
+                      ? 'La medición está preparada para los visitantes que acepten cookies.'
+                      : ['review', 'temporary_error'].includes(progress.analyticsState)
+                        ? 'Requiere revisión. Puedes reanudarla desde Vista general.'
+                        : 'La integración se completa en segundo plano después de publicar la web.'
+                  }
+                />
+              )}
               <section className="provisioning-console" aria-label="Actividad del alta">
                 <h4>Actividad del alta</h4>
                 {progressError && (

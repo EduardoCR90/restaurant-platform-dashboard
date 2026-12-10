@@ -147,6 +147,18 @@ export const restaurantProvisioningJob = z
   .strict();
 
 export const provisioningProgress = z.object({
+  analyticsState: z
+    .enum([
+      'pending',
+      'preparing',
+      'deploying',
+      'ready',
+      'review',
+      'temporary_error',
+      'suspended',
+      'trashed',
+    ])
+    .optional(),
   invitationStatus: z.enum(['pending', 'sent', 'failed', 'cancelled']).nullable().optional(),
   job: restaurantProvisioningJob,
   events: z

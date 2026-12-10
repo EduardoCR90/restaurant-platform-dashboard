@@ -1,3 +1,4 @@
+import { syncAnalyticsDomain, runAnalyticsInBackground } from '../_shared/restaurant-analytics.ts';
 import { legalId } from '../../../shared/legal.ts';
 import { z } from 'zod';
 import { authenticate } from '../_shared/auth.ts';
@@ -84,6 +85,9 @@ Deno.serve(
                   site: report.siteUrl,
                 });
                 checkDatabase(result.error);
+                void runAnalyticsInBackground(
+                  syncAnalyticsDomain(db, target.restaurant_id, target.id),
+                );
               }
             } catch {
               console.warn('Pages: domain identity or certificate could not be confirmed');
