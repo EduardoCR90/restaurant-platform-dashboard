@@ -106,6 +106,7 @@ export function restaurantAnalytics(db: SupabaseClient, restaurantId: string, ac
       .parse(await rpc('prepare', 0, undefined, { timezone }));
     if (!token) return { state: 'preparing' };
     const save = (payload: Record<string, unknown>) => rpc('integration_save', 0, token, payload);
+    let checkingMeasurementCredential = false;
     try {
       const current = contextSchema.parse(await rpc('admin_context'));
       const row = current.integration!;
@@ -186,6 +187,7 @@ export function restaurantAnalytics(db: SupabaseClient, restaurantId: string, ac
       await provider.configurePrivacy(property.name, stream.name);
       await provider.ensureDimensions(property.name);
       if (!row.transport_secret) {
+        checkingMeasurementCredential = true;
         const register = async (action: string, credential?: unknown) => {
           const result = await db.rpc('restaurant_analytics_transport', {
             action,
@@ -212,6 +214,7 @@ export function restaurantAnalytics(db: SupabaseClient, restaurantId: string, ac
             'analytics',
           ),
         );
+        checkingMeasurementCredential = false;
       }
       const endpoint = new URL(
         '/functions/v1/analytics-collect',
@@ -267,11 +270,12 @@ export function restaurantAnalytics(db: SupabaseClient, restaurantId: string, ac
       return { state: 'deploying' };
     } catch (error) {
       const state =
-        error instanceof AnalyticsProviderError && [401, 403, 409, 412].includes(error.status)
+        checkingMeasurementCredential ||
+        (error instanceof AnalyticsProviderError && [401, 403, 409, 412].includes(error.status))
           ? 'review'
           : 'temporary_error';
       await save({ state }).catch(() => undefined);
-      return { state };
+      return { state, ...(checkingMeasurementCredential ? { setup: 'measurement_protocol' } : {}) };
     } finally {
       await release(0, token);
     }
@@ -300,6 +304,13 @@ export function restaurantAnalytics(db: SupabaseClient, restaurantId: string, ac
   }
 
   function response(c: Context, stale = false): AnalyticsResponse {
+    if (
+      ['review', 'temporary_error'].includes(c.state) &&
+      c.integration?.transport_creating &&
+      !c.integration.transport_secret
+    ) {
+      return { state: 'review', setup: 'measurement_protocol' };
+    }
     const report = c.cache?.report;
     if (!report)
       return {

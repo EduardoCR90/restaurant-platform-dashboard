@@ -232,7 +232,22 @@ export function googleAnalytics(
         (item: { displayName?: string }) => item.displayName === 'CodeCanario private transport',
       );
       if (entries.length > 1) throw new AnalyticsProviderError(409);
-      return entries.length ? z.string().min(12).parse(entries[0].secretValue) : null;
+      if (!entries.length) return null;
+      const secret = z.string().min(12);
+      if (secret.safeParse(entries[0].secretValue).success)
+        return secret.parse(entries[0].secretValue);
+      const name = entries[0].name;
+      const prefix = streamName + '/measurementProtocolSecrets/';
+      if (
+        typeof name !== 'string' ||
+        !name.startsWith(prefix) ||
+        !/^[A-Za-z0-9_-]{1,128}$/.test(name.slice(prefix.length))
+      )
+        throw new AnalyticsProviderError(409);
+      const recovered = await call(adminUrl + 'v1beta/' + name);
+      if (recovered.name !== name || recovered.displayName !== 'CodeCanario private transport')
+        throw new AnalyticsProviderError(409);
+      return secret.parse(recovered.secretValue);
     },
     async createTransportSecret(streamName: string) {
       if (!/^properties\/[0-9]+\/dataStreams\/[0-9]+$/.test(streamName))

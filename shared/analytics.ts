@@ -39,6 +39,7 @@ export const analyticsResponse = z.object({
     'review',
     'suspended',
   ]),
+  setup: z.literal('measurement_protocol').optional(),
   report: analyticsReport.nullable().optional(),
   updatedAt: z.string().nullable().optional(),
   stale: z.boolean().optional(),

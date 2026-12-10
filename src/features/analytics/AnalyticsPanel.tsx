@@ -329,7 +329,9 @@ export function AnalyticsPanel({ id, admin }: { id: string; admin: boolean }) {
             description={
               value.stale
                 ? 'Mostramos el último informe disponible mientras se recupera la conexión.'
-                : info.description
+                : admin && value.setup === 'measurement_protocol'
+                  ? 'Abre el flujo web en Google Analytics y revisa sus condiciones de recogida de datos. Si falta la credencial, crea un secreto de Measurement Protocol llamado CodeCanario private transport y pulsa Preparar o reanudar analítica. Conserva cualquier secreto que ya tenga ese nombre.'
+                  : info.description
             }
           />
         )

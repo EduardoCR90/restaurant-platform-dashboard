@@ -19,6 +19,14 @@ resuelven desde Supabase.
   configuración tras una publicación aprobada. Si queda pendiente, Super Admin
   puede pulsar **Preparar o reanudar analítica** desde Vista general. La zona horaria predeterminada es Atlantic/Canary. En el alta
   de una web existente se puede suministrar la zona IANA del restaurante.
+- Google exige que el titular confirme las condiciones de recogida de datos de
+  la propiedad antes de emitir una credencial de Measurement Protocol. Si
+  aparece la revisión de la credencial, abre Administración → Flujos de datos
+  → flujo web de esa propiedad → Secretos de API de Measurement Protocol.
+  Confirma las condiciones tras revisarlas y crea un único secreto llamado
+  `CodeCanario private transport` si no existe. Pulsa **Preparar o reanudar
+  analítica** en Vista general. El backend recupera el secreto y lo cifra.
+  Su valor nunca se introduce en el dashboard.
 - El backend comprueba la cuenta, el identificador interno del restaurante,
   la propiedad y su flujo antes de escribir en Google. Si un POST queda con
   resultado incierto, el siguiente intento busca el recurso por su identidad
