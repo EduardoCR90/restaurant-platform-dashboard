@@ -52,6 +52,7 @@ const legalReady = {
   domain_rpc: true,
   users_rpc: true,
   hybrid_removal_rpc: true,
+  removal_records_rpc: true,
 };
 const protections = {
   modules_protected: true,

@@ -3,6 +3,13 @@ import { z } from 'zod';
 const target = z.object({ restaurant_id: z.uuid() }).strict();
 export const removalRequest = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('removal_list') }).strict(),
+  z
+    .object({
+      operation: z.literal('removal_history'),
+      payload: z.object({ offset: z.number().int().min(0).max(100000) }).strict(),
+    })
+    .strict(),
+  z.object({ operation: z.literal('removal_confirm_dns'), payload: target }).strict(),
   z.object({ operation: z.literal('removal_preview'), payload: target }).strict(),
   z
     .object({
@@ -49,6 +56,9 @@ export const removalJob = z
     attempts: z.number().int().nonnegative(),
     available_at: z.string(),
     updated_at: z.string(),
+    created_at: z.string().optional(),
+    technical_completed_at: z.string().nullable().optional(),
+    dns_confirmed_at: z.string().nullable().optional(),
     busy: z.boolean(),
     error_code: z
       .enum([
@@ -72,3 +82,11 @@ export type RemovalRequest = z.infer<typeof removalRequest>;
 export type RemovalJob = z.infer<typeof removalJob>;
 export type RemovalPlan = z.infer<typeof removalPlan>;
 export type RemovalError = NonNullable<RemovalJob['error_code']>;
+
+export function removalDnsPending(job: RemovalJob) {
+  return job.stage === 'completed' && !!job.plan.domain && !job.dns_confirmed_at;
+}
+
+export function removalClosed(job: RemovalJob) {
+  return job.stage === 'completed' && !removalDnsPending(job);
+}
