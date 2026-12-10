@@ -1102,6 +1102,15 @@ test('Administración recupera un borrado parcial de sus checkpoints y usa un se
   page,
 }) => {
   await mockedWorkspace(page, true);
+  await page.route('**/rest/v1/restaurants?*', (route) =>
+    route.fulfill({
+      json: [
+        { id: restaurantId, name: 'Restaurante de prueba', slug: 'test', status: 'active' },
+        { id: b, name: 'Segundo restaurante', slug: 'second', status: 'suspended' },
+      ],
+    }),
+  );
+
   const calls: string[] = [];
   await page.route('**/functions/v1/platform-admin', async (route) => {
     const { operation } = route.request().postDataJSON();

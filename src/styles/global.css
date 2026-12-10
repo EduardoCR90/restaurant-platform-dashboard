@@ -248,6 +248,7 @@ small {
   display: flex;
   flex-direction: column;
   z-index: 20;
+  overflow-y: auto;
 }
 .sidebar .brand {
   font-size: 1.9rem;

@@ -257,6 +257,34 @@ export function AdminPage() {
       active = false;
     };
   }, [admin]);
+  const runningRemoval = jobs.some((item) => item.busy);
+  useEffect(() => {
+    if (!admin || !runningRemoval) return;
+    let active = true;
+    const timeout = window.setTimeout(() => {
+      void listRestaurantRemovals()
+        .then((items) => {
+          if (active)
+            setJobs((previous) =>
+              previous.map((entry) => {
+                const latest = items.find(
+                  (item) => item.plan.restaurant_id === entry.plan.restaurant_id,
+                );
+                return latest && Date.parse(latest.updated_at) >= Date.parse(entry.updated_at)
+                  ? latest
+                  : entry;
+              }),
+            );
+        })
+        .catch(() => {
+          if (active) setJobsError('No se pudo actualizar el expediente. Usa Actualizar estado.');
+        });
+    }, 4000);
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+    };
+  }, [admin, jobs, runningRemoval]);
   if (!admin || !ctx.data) return <p role="alert">Requiere Super Admin.</p>;
   const target =
     selection ??
@@ -277,6 +305,7 @@ export function AdminPage() {
   );
   function onJob(result: RemovalJob) {
     setSelection(result.plan.restaurant_id);
+    setJobsError('');
     setJobs((items) => [
       result,
       ...items.filter((item) => item.plan.restaurant_id !== result.plan.restaurant_id),
@@ -435,7 +464,7 @@ export function AdminPage() {
           </Section>
           <Section
             title="Dominio y publicación"
-            icon="↗"
+            icon="◇"
             description="Consulta el dominio, el último despliegue y la versión de la web."
           >
             <WebsiteVersions
