@@ -221,6 +221,28 @@ export function googleAnalytics(
         webStreamData: { defaultUri: origin },
       });
     },
+    async findTransportSecret(streamName: string) {
+      if (!/^properties\/[0-9]+\/dataStreams\/[0-9]+$/.test(streamName))
+        throw new AnalyticsProviderError(409);
+      const response = await call(
+        adminUrl + 'v1beta/' + streamName + '/measurementProtocolSecrets',
+      );
+      if (response.nextPageToken) throw new AnalyticsProviderError(409);
+      const entries = (response.measurementProtocolSecrets ?? []).filter(
+        (item: { displayName?: string }) => item.displayName === 'CodeCanario private transport',
+      );
+      if (entries.length > 1) throw new AnalyticsProviderError(409);
+      return entries.length ? z.string().min(12).parse(entries[0].secretValue) : null;
+    },
+    async createTransportSecret(streamName: string) {
+      if (!/^properties\/[0-9]+\/dataStreams\/[0-9]+$/.test(streamName))
+        throw new AnalyticsProviderError(409);
+      return z.object({ secretValue: z.string().min(12) }).parse(
+        await call(adminUrl + 'v1beta/' + streamName + '/measurementProtocolSecrets', 'POST', {
+          displayName: 'CodeCanario private transport',
+        }),
+      ).secretValue;
+    },
     async configurePrivacy(propertyName: string, streamName: string) {
       if (
         !streamName.startsWith(property(propertyName) + '/dataStreams/') ||
@@ -245,6 +267,7 @@ export function googleAnalytics(
       for (const [parameterName, displayName] of [
         ['content_language', 'Idioma del contenido'],
         ['content_page', 'Página del contenido'],
+        ['traffic_channel', 'Canal de procedencia'],
       ]) {
         const matches = await find(path, {}, 'customDimensions', parameterName);
         if (!matches.length) {
@@ -356,7 +379,7 @@ export async function fetchReport(
       }),
       grouped('country', 'activeUsers'),
       grouped('deviceCategory', 'sessions'),
-      grouped('sessionDefaultChannelGroup', 'sessions'),
+      grouped('customEvent:traffic_channel', 'sessions'),
     ]),
     request([
       make(['eventName'], ['eventCount'], {
@@ -409,6 +432,10 @@ export async function fetchReport(
       channels,
       (value) =>
         ({
+          organic: 'organic',
+          social: 'social',
+          direct: 'direct',
+          referral: 'referral',
           'Organic Search': 'organic',
           'Organic Social': 'social',
           'Paid Social': 'social',

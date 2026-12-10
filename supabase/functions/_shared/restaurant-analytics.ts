@@ -1,3 +1,5 @@
+import { credentialKeyring, encryptIntegrationCredential } from './integration-credentials.ts';
+import { adminSupabaseConfiguration } from './environment.ts';
 import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
@@ -22,6 +24,11 @@ const integration = z.object({
   enabled_at: z.string().nullable(),
   checkpoint: z.string(),
   updated_at: z.string(),
+  transport_secret: z
+    .object({ ciphertext: z.string(), iv: z.string(), key_version: z.string() })
+    .nullable()
+    .optional(),
+  transport_creating: z.boolean().optional(),
 });
 const contextSchema = z.object({
   state: z.enum([
@@ -80,7 +87,7 @@ export function restaurantAnalytics(db: SupabaseClient, restaurantId: string, ac
     ]);
     if (target.error || site.error || !target.data || !site.data?.installed_version) return null;
     const version = String(site.data.installed_version).split('.').map(Number);
-    if (!(version[0] > 0 || version[1] >= 8)) return null;
+    if (!(version[0] > 0 || version[1] > 8 || (version[1] === 8 && version[2] >= 1))) return null;
     const url = new URL(target.data.site_url);
     if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash)
       return null;
@@ -102,9 +109,13 @@ export function restaurantAnalytics(db: SupabaseClient, restaurantId: string, ac
     try {
       const current = contextSchema.parse(await rpc('admin_context'));
       const row = current.integration!;
-      if (current.state === 'ready' && row.provider_uri === site.site_url)
+      if (current.state === 'ready' && row.transport_secret && row.provider_uri === site.site_url)
         return { state: 'collecting' };
-      if (current.state === 'deploying' && row.provider_uri === site.site_url) {
+      if (
+        current.state === 'deploying' &&
+        row.transport_secret &&
+        row.provider_uri === site.site_url
+      ) {
         const deployment = await checkEvidence(row.fingerprint);
         if (deployment === 'confirmed') return { state: 'collecting' };
         if (deployment !== 'failed' && !deploymentIsStale(row.updated_at))
@@ -174,14 +185,48 @@ export function restaurantAnalytics(db: SupabaseClient, restaurantId: string, ac
         await provider.updateStream(stream.name, streamOrigin);
       await provider.configurePrivacy(property.name, stream.name);
       await provider.ensureDimensions(property.name);
+      if (!row.transport_secret) {
+        const register = async (action: string, credential?: unknown) => {
+          const result = await db.rpc('restaurant_analytics_transport', {
+            action,
+            target: restaurantId,
+            actor,
+            lease_id: token,
+            credential,
+          });
+          if (result.error)
+            throw new HttpError(503, 'No se pudo registrar la credencial de medición.');
+        };
+        let secret = await provider.findTransportSecret(stream.name);
+        if (!secret) {
+          if (row.transport_creating) throw new AnalyticsProviderError(409);
+          await register('prepare');
+          secret = await provider.createTransportSecret(stream.name);
+        }
+        await register(
+          'save',
+          await encryptIntegrationCredential(
+            secret,
+            restaurantId,
+            credentialKeyring(env),
+            'analytics',
+          ),
+        );
+      }
+      const endpoint = new URL(
+        '/functions/v1/analytics-collect',
+        adminSupabaseConfiguration(env).url,
+      ).href;
       const previous = await store.query<{
         _rev: string;
         enabled: boolean;
         measurementId: string;
-      } | null>('*[_id==$id][0]{_rev,enabled,measurementId}', { id: configId });
+        endpoint?: string;
+      } | null>('*[_id==$id][0]{_rev,enabled,measurementId,endpoint}', { id: configId });
       if (
         previous?.enabled !== true ||
-        previous?.measurementId !== stream.webStreamData.measurementId
+        previous?.measurementId !== stream.webStreamData.measurementId ||
+        previous.endpoint !== endpoint
       ) {
         await store.mutate([
           { createIfNotExists: { _id: configId, _type: 'restaurantAnalytics', enabled: false } },
@@ -189,7 +234,7 @@ export function restaurantAnalytics(db: SupabaseClient, restaurantId: string, ac
             patch: {
               id: configId,
               ...(previous ? { ifRevisionID: previous._rev } : {}),
-              set: { enabled: true, measurementId: stream.webStreamData.measurementId },
+              set: { enabled: true, measurementId: stream.webStreamData.measurementId, endpoint },
             },
           },
         ]);
@@ -310,7 +355,10 @@ export function restaurantAnalytics(db: SupabaseClient, restaurantId: string, ac
   }
 
   async function technicalState() {
-    return contextSchema.parse(await rpc('admin_context')).state;
+    const current = contextSchema.parse(await rpc('admin_context'));
+    return current.state === 'ready' && !current.integration?.transport_secret
+      ? 'pending'
+      : current.state;
   }
 
   async function suspend() {
@@ -329,6 +377,7 @@ export function restaurantAnalytics(db: SupabaseClient, restaurantId: string, ac
         _rev: string;
         enabled: boolean;
         measurementId: string;
+        endpoint?: string;
       } | null>('*[_id==$id][0]{_rev,enabled,measurementId}', { id: configId });
       if (marker && marker.measurementId !== current.integration.measurement_id)
         throw new AnalyticsProviderError(409);

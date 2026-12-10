@@ -47,6 +47,7 @@ beforeAll(async () => {
     '20261210123708_editorial_localization.sql',
     '20261210161818_editorial_translation_usage.sql',
     '20261210215728_native_web_analytics.sql',
+    '20261210224705_analytics_private_transport.sql',
   ])
     await db.exec(await readFile(`supabase/migrations/${migration}`, 'utf8'));
   await db.exec(`insert into auth.users values('${admin}','admin@example.com'),('${client}','client@example.com'),('${outsider}','other@example.com');
@@ -883,6 +884,40 @@ it('isolates analytics operations, protects private rows and grants one lease pe
     state: 'ready',
     property_name: 'properties/123',
   });
+  const integration = id(222);
+  await db.query(
+    "insert into public.restaurant_integrations(id,restaurant_id,provider,external_project_id,external_dataset) values($1,$2,'sanity','analytics01','production')",
+    [integration, a],
+  );
+  await db.query(
+    "insert into public.website_deployments(restaurant_id,integration_id,project_id,dataset,repository,repository_id,site_url) values($1,$2,'analytics01','production','Unit/Analytics','222','https://fixture.example/restaurant/')",
+    [a, integration],
+  );
+  await db.query(
+    "update app_private.restaurant_analytics set measurement_id='G-TEST123456' where restaurant_id=$1",
+    [a],
+  );
+  const transport = async (operation: string, origin: string | null, token = lock, actor = admin) =>
+    (
+      await db.query<{ result: unknown }>(
+        'select public.restaurant_analytics_transport($1,$2,$3,$4,$5,$6,$7) as result',
+        [operation, a, actor, token, 'G-TEST123456', origin, { encrypted_fixture: true }],
+      )
+    ).rows[0].result;
+  await expect(transport('prepare', null, lock, client)).rejects.toThrow(/Forbidden/);
+  await expect(transport('save', null, id(223))).rejects.toThrow(/Forbidden/);
+  expect(await transport('prepare', null)).toBe(true);
+  expect(await transport('save', null)).toBe(true);
+  await expect(
+    asUser(client, () => transport('collect', 'https://fixture.example')),
+  ).rejects.toThrow(/permission denied/);
+  expect(await transport('collect', 'https://different.example')).toBeNull();
+  expect(await transport('collect', 'https://fixture.example')).toMatchObject({
+    restaurant_id: a,
+    site_url: 'https://fixture.example/restaurant/',
+  });
+  await db.query('update public.website_deployments set enabled=false where restaurant_id=$1', [a]);
+  expect(await transport('collect', 'https://fixture.example')).toBeNull();
   await analytics(a, admin, 'release', 0, lock);
   const reportLease = String(await analytics(a, client, 'report_lock', 30));
   expect(await analytics(a, client, 'report_lock', 30)).toBeNull();

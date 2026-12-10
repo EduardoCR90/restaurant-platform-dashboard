@@ -65,14 +65,15 @@ async function cryptoKey(bytes: Uint8Array, usage: KeyUsage) {
   return crypto.subtle.importKey('raw', arrayBuffer(bytes), { name: 'AES-GCM' }, false, [usage]);
 }
 
-function additionalData(integrationId: string, version: string) {
-  return new TextEncoder().encode(`sanity:${z.uuid().parse(integrationId)}:${version}`);
+function additionalData(integrationId: string, version: string, provider: 'sanity' | 'analytics') {
+  return new TextEncoder().encode(`${provider}:${z.uuid().parse(integrationId)}:${version}`);
 }
 
 export async function encryptIntegrationCredential(
   token: string,
   integrationId: string,
   keyring: CredentialKeyring,
+  provider: 'sanity' | 'analytics' = 'sanity',
 ): Promise<EncryptedCredential> {
   if (!token) throw new HttpError(503, 'Sanity no entregó una credencial utilizable');
   const bytes = keyring.keys.get(keyring.activeVersion);
@@ -82,7 +83,7 @@ export async function encryptIntegrationCredential(
     {
       name: 'AES-GCM',
       iv: arrayBuffer(iv),
-      additionalData: arrayBuffer(additionalData(integrationId, keyring.activeVersion)),
+      additionalData: arrayBuffer(additionalData(integrationId, keyring.activeVersion, provider)),
       tagLength: 128,
     },
     await cryptoKey(bytes, 'encrypt'),
@@ -99,6 +100,7 @@ export async function decryptIntegrationCredential(
   input: unknown,
   integrationId: string,
   keyring: CredentialKeyring,
+  provider: 'sanity' | 'analytics' = 'sanity',
 ): Promise<string> {
   const value = encryptedCredential.safeParse(input);
   const bytes = value.success ? keyring.keys.get(value.data.key_version) : undefined;
@@ -108,7 +110,9 @@ export async function decryptIntegrationCredential(
       {
         name: 'AES-GCM',
         iv: arrayBuffer(decode(value.data.iv)),
-        additionalData: arrayBuffer(additionalData(integrationId, value.data.key_version)),
+        additionalData: arrayBuffer(
+          additionalData(integrationId, value.data.key_version, provider),
+        ),
         tagLength: 128,
       },
       await cryptoKey(bytes, 'decrypt'),

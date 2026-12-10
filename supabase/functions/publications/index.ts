@@ -62,8 +62,8 @@ Deno.serve(
           );
         }
         if (report.phase === 'succeeded' && report.template) {
-          const [major, minor] = report.template.version.split('.').map(Number);
-          if (major > 0 || minor >= 8) {
+          const [major, minor, patch] = report.template.version.split('.').map(Number);
+          if (major > 0 || minor > 8 || (minor === 8 && patch >= 1)) {
             void runAnalyticsInBackground(
               startAnalyticsForApprovedWebsite(db, target.restaurant_id, claims.repository),
             );

@@ -95,6 +95,11 @@ const expected = {
     'shared/visual.ts',
     'shared/editor-service.ts',
   ],
+  'analytics-collect': [
+    'supabase/functions/analytics-collect/index.ts',
+    'supabase/functions/_shared/integration-credentials.ts',
+    'shared/analytics-transport.ts',
+  ],
   analytics: [
     'supabase/functions/analytics/index.ts',
     'supabase/functions/_shared/restaurant-analytics.ts',
