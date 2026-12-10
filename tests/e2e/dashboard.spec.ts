@@ -743,6 +743,8 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   await provisioning.getByLabel('Dominio solicitado').fill('www.burger-house.example');
   await provisioning.getByRole('button', { name: 'Preparar restaurante completo' }).click();
   await expect(page.getByText('Acción manual pendiente')).toBeVisible();
+  const provisioningSummary = page.locator('summary').filter({ hasText: 'Altas de restaurantes' });
+  await expect(provisioningSummary).toContainText('Requiere atención');
   await expect(page.getByText('lvtvr3ef')).toBeVisible();
   await expect(page.getByText('Falta asignar el administrador en Sanity')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Abrir proyecto en Sanity Manage' })).toHaveAttribute(
@@ -751,6 +753,7 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   );
   await page.getByRole('button', { name: 'Verificar y continuar' }).click();
   await expect(page.getByText(/Alta completada · intento 2/)).toBeVisible();
+  await expect(provisioningSummary).not.toContainText('Requiere atención');
   await page.getByText('Detalles técnicos', { exact: true }).click();
   await expect(provisioning.getByText('EduardoCR90/burger-house-restaurant')).toBeVisible();
   await expect(page.getByRole('cell', { name: 'eduardocr90.github.io' })).toBeVisible();

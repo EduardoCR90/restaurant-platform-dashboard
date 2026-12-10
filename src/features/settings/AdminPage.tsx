@@ -298,10 +298,8 @@ export function AdminPage() {
   const integration = ctx.data.integrations.find((item) => item.restaurant_id === target);
   const fixed = { restaurant_id: target };
   const provisioning = provisioningJobs.find((item) => item.restaurant_id === target);
-  const provisioningAttention = provisioningJobs.some(
-    (item) =>
-      ['running', 'awaiting', 'failed', 'manual_review'].includes(item.status) ||
-      item.dns?.status === 'dns_pending',
+  const provisioningAttention = provisioningJobs.some((item) =>
+    ['running', 'awaiting', 'failed', 'manual_review'].includes(item.status),
   );
   function onJob(result: RemovalJob) {
     setSelection(result.plan.restaurant_id);
