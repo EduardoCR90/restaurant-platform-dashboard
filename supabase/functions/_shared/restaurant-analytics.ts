@@ -296,6 +296,7 @@ export function restaurantAnalytics(db: SupabaseClient, restaurantId: string, ac
       c = contextSchema.parse(await rpc('report_context', days));
       return response(c);
     } catch (error) {
+      if (error instanceof HttpError && error.status === 403) throw error;
       if (c.cache?.report) return response(c, true);
       return {
         state:

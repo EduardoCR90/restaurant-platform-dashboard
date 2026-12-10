@@ -785,6 +785,7 @@ test('el propietario navega con teclado y abre la configuración editorial a 320
   await page.route(`https://${project}.supabase.co/functions/v1/content`, async (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     const request = route.request().postDataJSON();
+    if (request.action !== 'get' || request.kind !== 'settings') return route.fallback();
     expect(request).toMatchObject({
       action: 'get',
       kind: 'settings',
@@ -813,7 +814,12 @@ test('el propietario navega con teclado y abre la configuración editorial a 320
   await expect(dialog).toBeHidden();
   await expect(menu).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-  await page.getByRole('link', { name: /Información de tu restaurante/ }).click();
+  await page.keyboard.press('Enter');
+  await dialog.getByRole('link', { name: 'Contenido', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Tipos de contenido' })
+    .locator('a[href="/content/settings/restaurant-settings"]')
+    .click();
   await expect(page).toHaveURL(/\/content\/settings\/restaurant-settings$/);
   await expect(page.getByText('Nuevo · sin guardar')).toBeVisible();
 });
