@@ -95,6 +95,15 @@ const expected = {
     'shared/visual.ts',
     'shared/editor-service.ts',
   ],
+  translations: [
+    'supabase/functions/translations/index.ts',
+    'supabase/functions/_shared/auth.ts',
+    'supabase/functions/_shared/translation-runner.ts',
+    'supabase/functions/_shared/managed-editorial-store.ts',
+    'shared/azure-translator.ts',
+    'shared/localization.ts',
+    'shared/translation-service.ts',
+  ],
   'restaurant-provisioning': [
     'supabase/functions/restaurant-provisioning/index.ts',
     'supabase/functions/_shared/auth.ts',

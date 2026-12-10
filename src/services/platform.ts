@@ -366,3 +366,7 @@ export async function resumeRestaurantRemoval(restaurantId: string, verifySanity
   });
   return removalJob.parse(await invoke('platform-admin', request));
 }
+
+export async function editorialTranslations(input: Record<string, unknown>) {
+  return invoke('translations', input);
+}

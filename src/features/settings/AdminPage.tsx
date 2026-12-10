@@ -14,6 +14,7 @@ import { useRestaurant } from '../restaurants/RestaurantProvider';
 import { RestaurantProvisioningPanel } from './RestaurantProvisioningPanel';
 import { RestaurantRemovalPanel } from './RestaurantRemovalPanel';
 import { RestaurantRemovalHistory } from './RestaurantRemovalHistory';
+import { RestaurantLanguages } from '../translations/RestaurantLanguages';
 import { WebsiteVersions } from './WebsiteVersions';
 
 const statusLabels = {
@@ -464,7 +465,10 @@ export function AdminPage() {
             description="Concede acceso y activa las funciones disponibles."
           >
             {!job && !verifying && !jobsError ? (
-              <ModuleList key={target} id={target} data={ctx.data} reload={ctx.reload} />
+              <>
+                <ModuleList key={target} id={target} data={ctx.data} reload={ctx.reload} />
+                <RestaurantLanguages key={'languages:' + target} id={target} />
+              </>
             ) : (
               <p>Los módulos no se pueden cambiar en este momento.</p>
             )}

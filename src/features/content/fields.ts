@@ -139,6 +139,11 @@ export const fields: Record<Kind, Field[]> = {
   settings: [
     { name: 'name', label: 'Nombre', type: 'text', required: true },
     { name: 'tagline', label: 'Firma', type: 'text', required: true },
+    {
+      name: 'translationProtectedTerms',
+      label: 'Marcas y nombres que deben conservarse al traducir (uno por línea)',
+      type: 'strings',
+    },
     { name: 'concept', label: 'Concepto', type: 'textarea', required: true },
     { name: 'address', label: 'Dirección', type: 'text', required: true },
     { name: 'email', label: 'Email', type: 'text', required: true },

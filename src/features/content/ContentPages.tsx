@@ -1,3 +1,4 @@
+import { TranslationEditor } from '../translations/TranslationEditor';
 import { ActionFeedback } from '../../components/ActionFeedback';
 import { EditorialIssues, fieldIssues, revealFirstEditorialError } from './EditorialValidation';
 import { allergens } from '../../../shared/allergens';
@@ -504,6 +505,26 @@ export function ContentEditor() {
         </p>
       )}
       <p className="eyebrow">{kindLabels[kind]}</p>
+      {snapshot && id !== 'new' && ctx.restaurant && (
+        <TranslationEditor
+          key={ctx.restaurant.id + ':' + snapshot.id}
+          restaurantId={ctx.restaurant.id}
+          kind={kind}
+          documentId={snapshot.id}
+          disabled={dirty || busy}
+          sourceRevision={snapshot.draftRev ?? snapshot.publishedRev}
+          refreshed={async () => {
+            const next = await contentApi.document({
+              restaurantId: ctx.restaurant!.id,
+              action: 'get',
+              kind,
+              id: snapshot.id,
+            });
+            if (mounted.current) setSnapshot(next);
+          }}
+        />
+      )}
+
       <div className="page-heading">
         <h1>
           {id === 'new'

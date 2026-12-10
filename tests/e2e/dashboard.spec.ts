@@ -1273,3 +1273,59 @@ test('el Super Admin confirma el DNS de un expediente previo y lo consulta en el
   await expect(page.getByText('No aplica', { exact: true })).toBeVisible();
   expect([...new Set(calls)]).toEqual(['removal_list', 'removal_confirm_dns', 'removal_history']);
 });
+
+test('propietario corrige una traducción desde el editor y conserva el flujo de borrador', async ({
+  page,
+}) => {
+  await mockedWorkspace(page);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  let saved: Record<string, unknown> | undefined;
+  await page.route('**/functions/v1/translations', async (route) => {
+    const input = route.request().postDataJSON();
+    expect(input.restaurantId).toBe(restaurantId);
+    if (input.action === 'status') {
+      return route.fulfill({
+        json: [{ language: 'en', enabled: true, state: 'available', error_code: null }],
+      });
+    }
+    if (input.action === 'editor') {
+      return route.fulfill({
+        json: {
+          revision: 'published-1',
+          fields: [
+            {
+              source: 'Experiencias',
+              text: saved?.text ?? 'Experiences',
+              path: '["title"]',
+              origin: saved ? 'manual' : 'automatic',
+              sourceHash: 'a'.repeat(64),
+              stale: false,
+            },
+          ],
+        },
+      });
+    }
+    expect(input.action).toBe('edit');
+    saved = input;
+    return route.fulfill({ json: { saved: true } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/content/page');
+  await page.getByRole('link', { name: /^Experiencias Publicado/ }).click();
+  await page.getByText('Traducciones', { exact: true }).click();
+  await page.getByRole('combobox', { name: 'Idioma', exact: true }).selectOption('en');
+  await page
+    .getByRole('combobox', { name: 'Texto original', exact: true })
+    .selectOption('["title"]');
+  await expect(page.getByText('Traducción automática')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Habilitar English' })).toHaveCount(0);
+  await page.getByRole('textbox', { name: 'Traducción', exact: true }).fill('Dining experiences');
+  await page.getByRole('button', { name: 'Guardar traducción revisada' }).click();
+  await expect(
+    page.getByText('Traducción guardada en el borrador.', { exact: false }),
+  ).toBeVisible();
+  expect(saved).toMatchObject({ language: 'en', text: 'Dining experiences', path: '["title"]' });
+  expect(errors).toEqual([]);
+  await page.screenshot({ path: 'test-results/localization-editor-mobile.png', fullPage: true });
+});

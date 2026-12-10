@@ -33,6 +33,11 @@ export interface ContentStore {
 export interface ContentDependencies {
   authorize(restaurantId: string): Promise<ContentStore>;
   canManageDesign?(restaurantId: string): Promise<boolean>;
+  preparePublication?(
+    kind: Kind,
+    document: JsonRecord,
+    previous: SanityDocument | undefined,
+  ): Promise<JsonRecord>;
 }
 function clean(doc: JsonRecord): JsonRecord {
   return Object.fromEntries(
@@ -497,6 +502,11 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
     if (req.kind === 'page') protectCorePageIdentity(published, fields);
     await validateReferences(store, req.kind, fields, req.id);
     await preventLinksToWithdrawnPages(store, req.kind, fields, req.id);
+    const localization = await deps.preparePublication?.(
+      req.kind,
+      { ...clean(current.draft || published), ...fields },
+      published,
+    );
     if (current.draft)
       await store.mutate([
         revisionGuard(req.kind, current.draft, req.draftRev),
@@ -504,7 +514,7 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
           patch: {
             id: req.id,
             ifRevisionID: req.publishedRev,
-            set: { ...clean(current.draft), ...fields },
+            set: { ...clean(current.draft), ...fields, ...localization },
             unset: unsetFields(req.kind, fields),
           },
         },
@@ -512,7 +522,13 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
       ]);
     else
       await store.mutate([
-        { patch: { id: req.id, ifRevisionID: req.publishedRev, set: restored } },
+        {
+          patch: {
+            id: req.id,
+            ifRevisionID: req.publishedRev,
+            set: { ...restored, ...localization },
+          },
+        },
       ]);
     return view(req.kind, req.id, await versions(store, req.kind, req.id));
   }
@@ -591,6 +607,11 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
   if (req.kind === 'page' && pub && fields.status === 'hidden' && pub.status !== 'hidden')
     await preventLinkedPageWithdrawal(store, pub);
   await preventLinksToWithdrawnPages(store, req.kind, fields, req.id);
+  const localization = await deps.preparePublication?.(
+    req.kind,
+    { ...clean(draft), ...fields },
+    pub,
+  );
   // Una transacción: guarda de revisión de borrador, publicación condicional y eliminación SOLO del borrador.
   const field = guardField(req.kind);
   await store.mutate([
@@ -606,11 +627,11 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
           patch: {
             id: req.id,
             ifRevisionID: req.publishedRev,
-            set: { ...clean(draft), ...fields },
+            set: { ...clean(draft), ...fields, ...localization },
             unset: unsetFields(req.kind, fields),
           },
         }
-      : { create: { ...clean(draft), ...fields, _id: req.id, _type: req.kind } },
+      : { create: { ...clean(draft), ...fields, ...localization, _id: req.id, _type: req.kind } },
     { delete: { id: draft._id } },
   ]);
   return view(req.kind, req.id, await versions(store, req.kind, req.id));

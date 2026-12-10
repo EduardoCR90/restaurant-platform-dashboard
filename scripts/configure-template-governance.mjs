@@ -82,7 +82,7 @@ export async function configureTemplateGovernance(operation, api) {
   const lifecycleRecreationReady = astroSanityContract[0].lifecycle_recreation;
   assert.equal(typeof lifecycleRecreationReady, 'boolean');
   const legalQuery =
-    "select to_regprocedure('public.authorize_legal(uuid)') is not null as legal_rpc, exists(select 1 from pg_policies where schemaname='public' and tablename='publication_operations' and policyname='tenant_legal_publications') as legal_rls, to_regclass('app_private.provisioning_events') is not null as progress_events, to_regprocedure('public.admin_restaurant_progress(uuid,uuid)') is not null as progress_rpc, to_regprocedure('public.report_verified_pages_domain(uuid,text,integer,text,text)') is not null as domain_rpc, to_regprocedure('public.admin_user_directory(uuid,text,jsonb)') is not null as users_rpc, to_regprocedure('public.admin_restaurant_hybrid_step(uuid,uuid,text,uuid)') is not null as hybrid_removal_rpc, to_regprocedure('public.admin_restaurant_removal_records(uuid,text,uuid,integer)') is not null as removal_records_rpc";
+    "select to_regprocedure('public.authorize_legal(uuid)') is not null as legal_rpc, exists(select 1 from pg_policies where schemaname='public' and tablename='publication_operations' and policyname='tenant_legal_publications') as legal_rls, to_regclass('app_private.provisioning_events') is not null as progress_events, to_regprocedure('public.admin_restaurant_progress(uuid,uuid)') is not null as progress_rpc, to_regprocedure('public.report_verified_pages_domain(uuid,text,integer,text,text)') is not null as domain_rpc, to_regprocedure('public.admin_user_directory(uuid,text,jsonb)') is not null as users_rpc, to_regprocedure('public.admin_restaurant_hybrid_step(uuid,uuid,text,uuid)') is not null as hybrid_removal_rpc, to_regprocedure('public.admin_restaurant_removal_records(uuid,text,uuid,integer)') is not null as removal_records_rpc, to_regprocedure('public.editorial_translation_operation(uuid,text,uuid,uuid,jsonb)') is not null as translation_rpc";
   const inspectLegal = async () =>
     (
       await api('database/query', {
@@ -313,6 +313,21 @@ export async function configureTemplateGovernance(operation, api) {
       },
     });
     assert.equal((await inspectLegal()).removal_records_rpc, true);
+  }
+  if (!legal.translation_rpc) {
+    await api('database/query', {
+      method: 'POST',
+      body: {
+        query: await readFile(
+          new URL(
+            '../supabase/migrations/20261210123708_editorial_localization.sql',
+            import.meta.url,
+          ),
+          'utf8',
+        ),
+      },
+    });
+    assert.equal((await inspectLegal()).translation_rpc, true);
   }
   // Catalog is reviewed code, not HTTP input. Refuse conflicting immutable releases.
   const rows = catalog

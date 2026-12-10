@@ -44,6 +44,7 @@ beforeAll(async () => {
     '20261204194132_provisioning_progress_and_domain.sql',
     '20261210110529_hybrid_restaurant_removal.sql',
     '20261210114431_restaurant_removal_dns_closure.sql',
+    '20261210123708_editorial_localization.sql',
   ])
     await db.exec(await readFile(`supabase/migrations/${migration}`, 'utf8'));
   await db.exec(`insert into auth.users values('${admin}','admin@example.com'),('${client}','client@example.com'),('${outsider}','other@example.com');
@@ -711,4 +712,63 @@ it('cierra DNS en la auditoría sin reabrir el borrado y conserva expedientes si
       )
     ).rows,
   ).toEqual([{ actor_id: admin, action: 'restaurant_removal_dns_confirmed' }]);
+});
+
+describe('editorial translation quotas and authorization', () => {
+  it('isolates work by restaurant and enforces the shared monthly ceiling', async () => {
+    const first = id(201);
+    const second = id(202);
+    await db.query(
+      "insert into public.restaurants(id,name,slug,status) values($1,'First','locale-first','active'),($2,'Second','locale-second','active')",
+      [first, second],
+    );
+    async function operation(
+      target: string,
+      action: string,
+      data = {},
+      lease?: string,
+      actor = admin,
+    ) {
+      const result = await db.query<{ value: unknown }>(
+        'select public.editorial_translation_operation($1,$2,$3,$4,$5) as value',
+        [target, action, actor, lease ?? null, data],
+      );
+      return result.rows[0].value;
+    }
+    const a = String(await operation(first, 'acquire'));
+    const b = String(await operation(second, 'acquire'));
+    expect(await operation(first, 'acquire')).toBeNull();
+    await expect(
+      operation(first, 'configure', { language: 'en', enabled: true }, a, client),
+    ).rejects.toThrow(/Forbidden/);
+    await operation(first, 'configure', { language: 'en', enabled: true }, a);
+    const hash = 'a'.repeat(64);
+    await operation(
+      first,
+      'cache_save',
+      { language: 'en', translations: { [hash]: 'private first' } },
+      a,
+    );
+    expect(await operation(second, 'cache_read', { language: 'en', hashes: [hash] }, b)).toEqual(
+      {},
+    );
+    await expect(
+      operation(second, 'reserve', { language: 'en', characters: 1, budget: 10 }, a),
+    ).rejects.toThrow(/lease unavailable/);
+    expect(
+      await operation(first, 'reserve', { language: 'en', characters: 7, budget: 10 }, a),
+    ).toBe(true);
+    expect(
+      await operation(second, 'reserve', { language: 'en', characters: 4, budget: 10 }, b),
+    ).toBe(false);
+    expect(
+      await operation(second, 'reserve', { language: 'en', characters: 3, budget: 10 }, b),
+    ).toBe(true);
+    await expect(asUser(client, () => operation(first, 'list'))).rejects.toThrow(
+      /permission denied/,
+    );
+    expect(
+      (await asUser(outsider, () => db.query('select * from public.restaurant_languages'))).rows,
+    ).toEqual([]);
+  });
 });
