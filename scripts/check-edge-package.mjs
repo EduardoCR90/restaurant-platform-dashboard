@@ -103,6 +103,7 @@ const expected = {
     'shared/azure-translator.ts',
     'shared/localization.ts',
     'shared/translation-service.ts',
+    'shared/translation-usage.ts',
   ],
   'restaurant-provisioning': [
     'supabase/functions/restaurant-provisioning/index.ts',

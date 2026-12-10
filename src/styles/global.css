@@ -1348,3 +1348,18 @@ select {
     transition: none;
   }
 }
+
+.translation-usage {
+  border-top: 1px solid var(--line);
+  margin-block-start: 1rem;
+  padding-block-start: 0.75rem;
+}
+.translation-usage h4 {
+  margin: 0;
+}
+.translation-usage progress {
+  display: block;
+  width: 100%;
+  margin-block-start: 0.35rem;
+  accent-color: var(--accent);
+}
