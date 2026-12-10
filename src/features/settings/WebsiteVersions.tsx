@@ -124,7 +124,12 @@ export function WebsiteVersions({
           )}
         </div>
       )}
-      <Feedback error={error} message={message} />
+      <Feedback
+        error={error}
+        message={message}
+        tone="pending"
+        activity={busy ? 'Solicitando versión…' : undefined}
+      />
       {ctx.data?.admin && !readOnly && (
         <>
           <label>

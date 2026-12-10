@@ -1,3 +1,4 @@
+import { StatusBanner } from '../../components/StatusBanner';
 import { EditorialField } from './EditorialValidation';
 import { ThemeEditor } from './ThemeEditor';
 import { useUnsavedChanges } from '../../app/UnsavedChanges';
@@ -129,8 +130,8 @@ function ImageField({ value, onChange }: { value: unknown; onChange: (value: unk
           </button>
         </>
       )}
-      {busy && <p role="status">Subiendo imagen…</p>}
-      {error && <p role="alert">{error}</p>}
+      {busy && <StatusBanner tone="progress" title="Subiendo imagen…" busy />}
+      {error && <StatusBanner tone="error" title={error} />}
     </div>
   );
 }

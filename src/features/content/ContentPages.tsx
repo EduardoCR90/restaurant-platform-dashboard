@@ -1,4 +1,5 @@
 import { TranslationEditor } from '../translations/TranslationEditor';
+import { StatusBanner } from '../../components/StatusBanner';
 import { ActionFeedback } from '../../components/ActionFeedback';
 import { EditorialIssues, fieldIssues, revealFirstEditorialError } from './EditorialValidation';
 import { allergens } from '../../../shared/allergens';
@@ -28,6 +29,8 @@ function canEditLegal(ctx: ReturnType<typeof useRestaurant>) {
     (ctx.data?.admin || ctx.role === 'restaurant_owner' || ctx.role === 'restaurant_manager')
   );
 }
+const draftSaved = 'Borrador guardado. Todavía no se ha publicado.';
+
 export function ContentGate({
   children,
   legal = false,
@@ -218,7 +221,7 @@ export function ContentEditor() {
     setDocument({});
     setOptions({ category: [], dish: [] });
     baseline.current = {};
-    setMessage(createdDraftMessage.current ? 'Borrador guardado. Todavía no se ha publicado.' : '');
+    setMessage(createdDraftMessage.current ? draftSaved : '');
     createdDraftMessage.current = false;
     if (!kind || !ctx.restaurant || !id || !allowed) {
       setLoading(false);
@@ -322,7 +325,7 @@ export function ContentEditor() {
       baseline.current = normalizeDocument(kind, next.document);
       setDocument(baseline.current);
       setDirty(false);
-      setMessage('Borrador guardado. Todavía no se ha publicado.');
+      setMessage(draftSaved);
       finish();
       if (id === 'new')
         navigate(`/content/${kind}/${next.id}`, { replace: true, state: { savedDraft: true } });
@@ -498,11 +501,11 @@ export function ContentEditor() {
     <ContentGate legal={kind === 'legal'} blog={kind === 'post'}>
       {kind !== 'legal' && <ContentNav />}
       {kind === 'settings' && document.isFictional === true && (
-        <p role="status">
-          Tu web contiene material de ejemplo y está fuera de indexación. Personaliza sus textos,
-          imágenes, carta, alérgenos y contacto antes de lanzarla. Revisa también la indexación de
-          cada página.
-        </p>
+        <StatusBanner
+          tone="pending"
+          title="Tu web contiene material de ejemplo y está fuera de indexación."
+          description="Personaliza sus textos, imágenes, carta, alérgenos y contacto antes de lanzarla. Revisa también la indexación de cada página."
+        />
       )}
       <p className="eyebrow">{kindLabels[kind]}</p>
       {snapshot && id !== 'new' && ctx.restaurant && (
@@ -587,10 +590,11 @@ export function ContentEditor() {
                   </p>
                 )}
                 {kind === 'settings' && snapshot?.visualContractVersion !== 2 && (
-                  <p role="status">
-                    La configuración visual estará disponible al completar la actualización del
-                    servidor. Recarga el documento después.
-                  </p>
+                  <StatusBanner
+                    tone="pending"
+                    title="La configuración visual estará disponible al completar la actualización del servidor."
+                    description="Recarga el documento después."
+                  />
                 )}
                 {!ctx.data?.admin && (
                   <p className="muted">
@@ -599,10 +603,11 @@ export function ContentEditor() {
                   </p>
                 )}
                 {snapshot?.permissions?.designDraft && !snapshot.permissions.manageDesign && (
-                  <p role="status">
-                    Este borrador incluye cambios de diseño de Super Admin. Su publicación o
-                    descarte requiere Super Admin.
-                  </p>
+                  <StatusBanner
+                    tone="pending"
+                    title="Este borrador incluye cambios de diseño de Super Admin."
+                    description="Su publicación o descarte requiere Super Admin."
+                  />
                 )}
                 {kind === 'legal' && (
                   <div>
@@ -762,7 +767,12 @@ export function ContentEditor() {
                       : 'Las páginas publicadas se pueden retirar.'}
                   </small>
                 </div>
-                <ActionFeedback activity={busy ? activity : ''} error={error} message={message} />
+                <ActionFeedback
+                  activity={busy ? activity : ''}
+                  error={error}
+                  message={message}
+                  draft={message === draftSaved}
+                />
                 {ctx.restaurant && id !== 'new' && (
                   <PublicationStatus
                     key={`${ctx.restaurant.id}:${id}`}

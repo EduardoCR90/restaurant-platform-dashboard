@@ -4,7 +4,16 @@ import {
   publicationLabels,
   type Publication,
 } from '../../../shared/publications';
+import { StatusBanner, type StatusTone } from '../../components/StatusBanner';
 import { listPublications } from '../../services/platform';
+const tones: Record<Publication['state'], StatusTone> = {
+  publishing_sanity: 'progress',
+  awaiting_deployment: 'progress',
+  deploying: 'progress',
+  updated: 'success',
+  sanity_error: 'error',
+  deployment_error: 'error',
+};
 export function PublicationStatus({
   restaurantId,
   documentId,
@@ -71,11 +80,15 @@ export function PublicationStatus({
   return (
     <section aria-label="Actualización de la web" className="publication-status">
       <h2>Actualización de la web</h2>
-      {publishing && <p role="status">Guardando publicación…</p>}
+      {publishing && (
+        <StatusBanner tone="progress" title="Guardando publicación…" busy announce={false} />
+      )}
       {error && (
-        <>
-          <p role="status">No se puede consultar el estado ahora. Puedes seguir editando.</p>
-        </>
+        <StatusBanner
+          tone="error"
+          title="No se puede consultar el estado ahora."
+          description="Puedes seguir editando."
+        />
       )}
       {(error || items.some((item) => item.state === 'deployment_error')) && (
         <button type="button" onClick={() => setRetry((previous) => previous + 1)}>
@@ -84,23 +97,32 @@ export function PublicationStatus({
       )}
       <div aria-live="polite" aria-atomic="true">
         {items.slice(0, documentId ? 1 : 3).map((item) => (
-          <div key={item.id}>
-            <strong>{publicationLabels[item.state]}</strong>
-            <p className="muted">
-              {new Date(item.created_at).toLocaleString('es-ES')}
-              {!documentId
-                ? ` · ${item.action === 'withdraw' ? 'Retirada' : item.action === 'restore' ? 'Recuperación' : 'Publicación'}`
-                : ''}
-            </p>
-            {item.error_code && (
-              <p>
-                {publicationErrors[item.error_code] ||
-                  'No se pudo confirmar la actualización. Contacta con el administrador antes de repetir la operación.'}
-              </p>
-            )}
-          </div>
+          <StatusBanner
+            key={item.id}
+            tone={tones[item.state]}
+            title={publicationLabels[item.state]}
+            busy={item.state === 'publishing_sanity' || item.state === 'deploying'}
+            date={item.completed_at ?? item.accepted_at ?? item.created_at}
+            description={
+              item.error_code
+                ? publicationErrors[item.error_code] ||
+                  'No se pudo confirmar la actualización. Contacta con el administrador antes de repetir la operación.'
+                : item.state === 'awaiting_deployment'
+                  ? 'El contenido está guardado. Esperando que arranque el despliegue.'
+                  : !documentId
+                    ? item.action === 'withdraw'
+                      ? 'Retirada'
+                      : item.action === 'restore'
+                        ? 'Recuperación'
+                        : 'Publicación'
+                    : undefined
+            }
+            announce={false}
+          />
         ))}
-        {checking && !publishing && <p>Consultando el estado…</p>}
+        {checking && !publishing && (
+          <StatusBanner tone="progress" title="Consultando el estado…" busy announce={false} />
+        )}
         {!items.length && !error && !publishing && !checking && (
           <p className="muted">
             Aquí aparecerá el estado de las próximas publicaciones. Guardar un borrador no actualiza

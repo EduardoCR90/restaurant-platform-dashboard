@@ -1,3 +1,4 @@
+import { StatusBanner } from '../../components/StatusBanner';
 import { useEffect, useId, useState } from 'react';
 import { z } from 'zod';
 import { languages, type AdditionalLanguage } from '../../../shared/localization';
@@ -171,15 +172,18 @@ export function TranslationEditor({
       {selected && (
         <>
           <p>{selected.source}</p>
-          <p role="status">
-            {selected.stale
-              ? 'El original ha cambiado. Revisa la traducción.'
-              : selected.origin === 'manual'
-                ? 'Revisada manualmente'
-                : selected.origin === 'automatic'
-                  ? 'Traducción automática'
-                  : 'Sin traducción'}
-          </p>
+          <StatusBanner
+            tone={selected.stale ? 'pending' : 'neutral'}
+            title={
+              selected.stale
+                ? 'El original ha cambiado. Revisa la traducción.'
+                : selected.origin === 'manual'
+                  ? 'Revisada manualmente'
+                  : selected.origin === 'automatic'
+                    ? 'Traducción automática'
+                    : 'Sin traducción'
+            }
+          />
           <div>
             <label htmlFor={fieldId + '-translation'}>Traducción</label>
             <textarea
@@ -199,7 +203,12 @@ export function TranslationEditor({
           </button>
         </>
       )}
-      <Feedback error={error} message={message} />
+      <Feedback
+        error={error}
+        message={message}
+        tone="neutral"
+        activity={busy ? 'Guardando traducción en el borrador…' : undefined}
+      />
     </details>
   );
 }

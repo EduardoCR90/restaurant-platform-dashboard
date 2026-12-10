@@ -1,3 +1,4 @@
+import { Feedback } from '../../components/Feedback';
 import { useState } from 'react';
 import { z } from 'zod';
 import { contentApi } from '../../services/platform';
@@ -219,8 +220,11 @@ export function CanaryShowcaseImport() {
       <button type="button" disabled={!file || busy} onClick={() => void importShowcase()}>
         Publicar escaparate
       </button>
-      {status && <p role="status">{status}</p>}
-      {error && <p role="alert">{error}</p>}
+      <Feedback
+        error={error}
+        message={status}
+        activity={busy ? status || 'Procesando contenido…' : undefined}
+      />
     </section>
   );
 }

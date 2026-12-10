@@ -1,3 +1,4 @@
+import { StatusBanner } from '../../components/StatusBanner';
 import { designBlockFields } from '../../../shared/editorial-permissions';
 import { blockNames, type JsonRecord } from '../../../shared/content';
 import { FormFields, move, type ReferenceOptions, asRecord } from './Fields';
@@ -122,7 +123,10 @@ export function BlockEditor({
                 options={options}
               />
             ) : (
-              <p role="alert">Bloque desconocido. No se eliminará automáticamente.</p>
+              <StatusBanner
+                tone="pending"
+                title="Bloque desconocido. No se eliminará automáticamente."
+              />
             )}
           </details>
         );
