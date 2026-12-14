@@ -23,10 +23,10 @@ it('preset selection and customization do not materialize inherited defaults or 
   }
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   render(<Editor />);
-  await userEvent.selectOptions(screen.getByLabelText('Preset visual'), 'modern');
+  await userEvent.selectOptions(screen.getByLabelText('Diseño base'), 'modern');
   expect(JSON.parse(screen.getByTestId('value').textContent!).paper).toBe('#123456');
   confirm.mockReturnValue(true);
-  await userEvent.selectOptions(screen.getByLabelText('Preset visual'), 'modern');
+  await userEvent.selectOptions(screen.getByLabelText('Diseño base'), 'modern');
   expect(JSON.parse(screen.getByTestId('value').textContent!)).toEqual({
     _type: 'restaurantTheme',
     future: 'keep',
