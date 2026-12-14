@@ -1679,3 +1679,71 @@ test('Idiomas es una consulta editorial sin acciones ni datos de consumo para cl
   expect([...new Set(actions)]).toEqual(['status']);
   await page.screenshot({ path: test.info().outputPath('idiomas-cliente.png'), fullPage: true });
 });
+
+test('editor del plato prioriza precio y disponibilidad y conserva los dos campos de alérgenos', async ({
+  page,
+}) => {
+  await mockedWorkspace(page);
+  let snapshot = {
+    id: 'dish1',
+    kind: 'dish',
+    publishedRev: 'before',
+    draftRev: null as string | null,
+    document: {
+      name: 'Papas con mojo',
+      description: 'Papas y mojo',
+      price: 8.5,
+      category: { _type: 'reference', _ref: 'mains' },
+      available: true,
+      visible: true,
+      order: 1,
+      allergenCodes: ['nuts'],
+      allergens: ['Trazas indicadas por cocina'],
+    },
+  };
+  await page.route('**/functions/v1/content', async (route) => {
+    const input = route.request().postDataJSON();
+    if (input.kind === 'category' && input.action === 'list') {
+      return route.fulfill({
+        json: [{ id: 'mains', title: 'Principales', published: true, draft: false }],
+      });
+    }
+    if (input.kind !== 'dish') return route.fallback();
+    expect(input.restaurantId).toBe(restaurantId);
+    if (input.action === 'save') {
+      expect(input.publishedRev).toBe('before');
+      snapshot = { ...snapshot, draftRev: 'edited', document: input.document };
+    }
+    return route.fulfill({ json: snapshot });
+  });
+  await page.goto('/content/dish/dish1');
+  const mainFields = page.getByRole('group', { name: 'Información principal' });
+  await expect(mainFields.getByRole('spinbutton', { name: /Precio/ })).toHaveValue('8.5');
+  await expect(mainFields.getByRole('combobox', { name: /Categoría/ })).toHaveValue('mains');
+  await expect(mainFields.getByRole('checkbox', { name: 'Disponible', exact: true })).toBeChecked();
+  const allergens = page.getByRole('group', { name: 'Alérgenos', exact: true });
+  await expect(allergens.getByRole('checkbox')).toHaveCount(14);
+  await expect(allergens.getByRole('textbox')).toHaveValue('Trazas indicadas por cocina');
+  await expect(page.getByRole('button', { name: /^Publicar cambios/ })).toBeDisabled();
+  await mainFields.getByRole('spinbutton', { name: /Precio/ }).fill('9.5');
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  await expect(
+    page.getByText('Borrador guardado. Estos cambios todavía no son públicos.'),
+  ).toBeVisible();
+  expect(snapshot.document).toMatchObject({
+    price: 9.5,
+    allergenCodes: ['nuts'],
+    allergens: ['Trazas indicadas por cocina'],
+  });
+  await expect(page.getByRole('button', { name: /^Publicar cambios/ })).toBeEnabled();
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await page.screenshot({
+      path: test.info().outputPath(`editar-plato-${width}.png`),
+      fullPage: true,
+    });
+  }
+});

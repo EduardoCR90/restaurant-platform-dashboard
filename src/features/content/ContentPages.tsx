@@ -25,6 +25,12 @@ import type { ReferenceOptions } from './Fields';
 import { BlockEditor } from './BlockEditor';
 const draftSaved = 'Borrador guardado. Estos cambios todavía no son públicos.';
 const currency = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
+const filterStateLabels = {
+  published: 'Publicado',
+  draft: 'Borrador',
+  pending: 'Pendiente',
+  withdrawn: 'Retirado',
+};
 
 export function ContentGate({
   children,
@@ -142,7 +148,7 @@ export function ContentList() {
             onChange={(event) => setStateFilter(event.target.value)}
           >
             <option value="">Todos los estados</option>
-            {Object.entries(editorialLabels).map(([state, label]) => (
+            {Object.entries(filterStateLabels).map(([state, label]) => (
               <option key={state} value={state}>
                 {label}
               </option>
