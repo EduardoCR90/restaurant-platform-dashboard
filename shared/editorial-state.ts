@@ -1,3 +1,4 @@
+import { protectedPageSlugs } from './page-availability.ts';
 export function isWithdrawn(kind: string, document?: Record<string, unknown>): boolean {
   return (
     !!document &&
@@ -9,7 +10,10 @@ export function isWithdrawn(kind: string, document?: Record<string, unknown>): b
 export function canWithdraw(kind: string, document: Record<string, unknown>): boolean {
   return (
     ['page', 'dish', 'category', 'post'].includes(kind) &&
-    !(kind === 'page' && (document.slug as { current?: string } | undefined)?.current === 'inicio')
+    !(
+      kind === 'page' &&
+      protectedPageSlugs.has(String((document.slug as { current?: string } | undefined)?.current))
+    )
   );
 }
 export function editorialState(item: { published: boolean; draft: boolean; withdrawn?: boolean }) {

@@ -1,3 +1,5 @@
+import { pageAvailabilityRequest } from '../../../shared/page-availability.ts';
+import { executePageAvailability } from '../_shared/page-availability.ts';
 import {
   executeContent,
   HttpError,
@@ -19,7 +21,13 @@ import { githubManagement, githubProvisioningConfiguration } from '../_shared/gi
 Deno.serve(
   handler(async (request) => {
     const { client, user } = await authenticate(request);
-    const input = contentRequest.parse(await limitedJson(request));
+    const raw = await limitedJson(request);
+    const availability = pageAvailabilityRequest.safeParse(raw);
+    const input = availability.success ? availability.data : contentRequest.parse(raw);
+    async function dispatch(repository: string) {
+      const configuration = githubProvisioningConfiguration((name) => Deno.env.get(name));
+      await githubManagement({ ...configuration, workflow: 'deploy.yml' }).dispatch(repository, {});
+    }
     let designPermission: boolean | undefined;
     let publicationId: string | undefined;
     const admin = publicationAdmin();
@@ -128,19 +136,26 @@ Deno.serve(
               action: input.action,
               previousRev: input.publishedRev,
             },
-            async (repository) => {
-              const configuration = githubProvisioningConfiguration((name) => Deno.env.get(name));
-              await githubManagement({ ...configuration, workflow: 'deploy.yml' }).dispatch(
-                repository,
-                {},
-              );
-            },
+            dispatch,
           );
           return observePublication(store, { ...integration, documentId: input.id }, journal);
         }
         return store;
       },
     };
+    if (
+      input.action === 'page_availability' ||
+      input.action === 'set_page_availability' ||
+      input.action === 'retry_page_availability'
+    ) {
+      return executePageAvailability(
+        admin,
+        user.id,
+        input,
+        await dependencies.authorize(input.restaurantId),
+        dispatch,
+      );
+    }
     let result: unknown;
     if (input.action === 'publish' || input.action === 'restore') {
       const store = await dependencies.authorize(input.restaurantId);

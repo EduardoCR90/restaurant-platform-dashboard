@@ -6,6 +6,9 @@ on:
       content_only:
         type: boolean
         default: false
+      deploy_analytics:
+        type: boolean
+        default: false
       validated_sha:
         type: string
         required: true
@@ -88,7 +91,7 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: supabase functions deploy translations --project-ref wanrzgumoamryuybmopa --use-api --no-verify-jwt --import-map supabase/functions/deno.json
       - name: Deploy web analytics
-        if: inputs.content_only != true
+        if: inputs.content_only != true || inputs.deploy_analytics == true
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: supabase functions deploy analytics --project-ref wanrzgumoamryuybmopa --use-api --no-verify-jwt --import-map supabase/functions/deno.json
@@ -99,7 +102,11 @@ jobs:
         run: supabase functions deploy analytics-collect --project-ref wanrzgumoamryuybmopa --use-api --no-verify-jwt --import-map supabase/functions/deno.json
       - name: Record scoped content deployment
         if: inputs.content_only == true
-        run: echo 'Se desplegó únicamente **content**.' >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo 'Se desplegó **content**.' >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ inputs.deploy_analytics }}" = 'true' ]; then
+            echo 'Se desplegó **analytics**.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Record scope of completed commands
         if: inputs.content_only != true
         run: |

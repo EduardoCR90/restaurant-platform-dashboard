@@ -23,6 +23,7 @@ jobs:
     uses: ./.github/workflows/deploy-supabase.yml
     with:
       content_only: ${{ contains(github.event.workflow_run.head_commit.message, '[deploy:content]') }}
+      deploy_analytics: ${{ contains(github.event.workflow_run.head_commit.message, '[deploy:analytics]') }}
       validated_sha: ${{ github.event.workflow_run.head_sha }}
     secrets:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}

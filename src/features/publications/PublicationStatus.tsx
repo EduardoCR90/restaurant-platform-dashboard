@@ -18,12 +18,16 @@ export function PublicationStatus({
   restaurantId,
   documentId,
   operationId,
+  anchor,
+  onRetryDeployment,
   publishing = false,
   refresh = 0,
 }: {
   restaurantId: string;
   documentId?: string;
   operationId?: string;
+  anchor?: string;
+  onRetryDeployment?: () => void;
   publishing?: boolean;
   refresh?: number;
 }) {
@@ -83,7 +87,12 @@ export function PublicationStatus({
     };
   }, [restaurantId, documentId, operationId, refresh, publishing, retry]);
   return (
-    <section aria-label="Actualización de la web" className="publication-status">
+    <section
+      id={anchor}
+      tabIndex={anchor ? -1 : undefined}
+      aria-label="Actualización de la web"
+      className="publication-status"
+    >
       <h2>Actualización de la web</h2>
       {publishing && (
         <StatusBanner tone="progress" title="Guardando publicación…" busy announce={false} />
@@ -102,6 +111,15 @@ export function PublicationStatus({
           Consultar de nuevo
         </button>
       )}
+      {onRetryDeployment &&
+        !publishing &&
+        items.some(
+          (item) => item.state === 'deployment_error' || item.state === 'sanity_error',
+        ) && (
+          <button type="button" onClick={onRetryDeployment}>
+            Reintentar actualización de las páginas
+          </button>
+        )}
       <div aria-live="polite" aria-atomic="true">
         {(!publishing ? items.slice(0, documentId ? 1 : 3) : []).map((item) => (
           <StatusBanner

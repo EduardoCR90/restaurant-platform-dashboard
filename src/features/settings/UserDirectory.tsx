@@ -1,3 +1,4 @@
+import { AccessDenied } from '../../components/AccessDenied';
 import { StatusBanner } from '../../components/StatusBanner';
 import { useState, useEffect, type FormEvent } from 'react';
 import { adminOperation } from '../../services/platform';
@@ -99,7 +100,7 @@ export function UserDirectory() {
       setSelected({});
     }
   }
-  if (!admin) return <p>Esta sección requiere permisos de Super Admin.</p>;
+  if (!admin) return <AccessDenied />;
   return (
     <section className="user-directory">
       <h1>Usuarios e invitaciones</h1>

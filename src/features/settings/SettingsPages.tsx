@@ -1,3 +1,4 @@
+import { AccessDenied } from '../../components/AccessDenied';
 import { WebsiteVersions } from './WebsiteVersions';
 import { CanaryShowcaseImport } from './CanaryShowcaseImport';
 import { useState, type FormEvent } from 'react';
@@ -10,7 +11,7 @@ export { AdminPage } from './AdminPage';
 export function SettingsPage() {
   const ctx = useRestaurant();
   const [params] = useSearchParams();
-  if (!ctx.data?.admin) return <p>Esta configuración requiere Super Admin.</p>;
+  if (!ctx.data?.admin) return <AccessDenied />;
   const target = params.get('restaurante') ?? ctx.restaurant?.id;
   const restaurant = ctx.data.restaurants.find((item) => item.id === target);
   return <TechnicalSettings key={restaurant?.id} restaurant={restaurant} reload={ctx.reload} />;
