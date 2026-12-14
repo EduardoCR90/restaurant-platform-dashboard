@@ -113,6 +113,11 @@ async function mockedWorkspace(page: Page, superAdmin = false, contentModule = t
       ];
     else if (url.pathname.includes('/rest/v1/restaurant_integrations')) body = [];
     else if (url.pathname.includes('/rpc/is_platform_admin')) body = superAdmin;
+    else if (url.pathname.includes('/rpc/restaurant_web_summary'))
+      body =
+        route.request().postDataJSON().target === restaurantId
+          ? { url: 'https://restaurant.example.test/', confirmedAt: '2026-12-10T10:00:00Z' }
+          : null;
     else if (url.pathname.includes('/functions/v1/publications')) body = [];
     else if (url.pathname.includes('/functions/v1/content')) {
       const request = route.request().postDataJSON() as {
@@ -263,14 +268,16 @@ test('un enlace de recuperación abre el formulario y cambia la contraseña sin 
 test('selección autorizada, edición, guardado y publicación (API de ensayo)', async ({ page }) => {
   await mockedWorkspace(page);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Hola, Equipo de prueba.' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Restaurante de prueba', exact: true }),
+  ).toBeVisible();
   await page.screenshot({ path: 'test-results/dashboard-desktop.png', fullPage: true });
   await page.goto('/content/page');
   await page.getByRole('link', { name: /^Experiencias Publicado/ }).click();
   await page.getByRole('textbox', { name: /^Título\s*\*$/ }).fill('Nueva experiencia');
   await page.getByRole('button', { name: 'Guardar borrador' }).click();
   await expect(page.getByRole('status')).toHaveText(
-    'Borrador guardado. Todavía no se ha publicado.',
+    'Borrador guardado. Estos cambios todavía no son públicos.',
   );
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Publicar cambios ↗' }).click();
@@ -313,7 +320,8 @@ test('documento nunca publicado permite descartar únicamente su borrador', asyn
   await mockedWorkspace(page);
   await page.goto('/content/page/new');
   await page.getByRole('textbox', { name: /^Título\s*\*$/ }).fill('Página nueva de ensayo');
-  await page.getByRole('textbox', { name: /Slug/ }).fill('nueva-pagina');
+  await page.getByText('URL, buscadores y navegación', { exact: true }).click();
+  await page.getByRole('textbox', { name: /Identificador de la URL/ }).fill('nueva-pagina');
   await page.getByRole('textbox', { name: 'Título SEO *', exact: true }).fill('Página nueva');
   await page
     .getByRole('textbox', { name: /Descripción \(máximo/ })
@@ -324,9 +332,7 @@ test('documento nunca publicado permite descartar únicamente su borrador', asyn
   page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: 'Descartar cambios' }).click();
   await expect(page).toHaveURL(/\/content\/page$/);
-  await expect(
-    page.getByText('Todavía no hay contenido de este tipo.', { exact: false }),
-  ).toBeVisible();
+  await expect(page.getByText('Aún no hay páginas.', { exact: true })).toBeVisible();
 });
 
 test('avisa al navegar y cambiar restaurante; cancelar conserva campos, guardar elimina avisos', async ({
@@ -337,7 +343,7 @@ test('avisa al navegar y cambiar restaurante; cancelar conserva campos, guardar 
   const title = page.getByRole('textbox', { name: /^Título\s*\*$/ });
   await title.fill('Cambios locales protegidos');
   page.once('dialog', (d) => d.dismiss());
-  await page.getByRole('link', { name: 'Módulos', exact: false }).first().click();
+  await page.getByRole('link', { name: 'Vista general', exact: true }).first().click();
   await expect(page).toHaveURL(/page1$/);
   await expect(title).toHaveValue('Cambios locales protegidos');
   page.once('dialog', (d) => d.dismiss());
@@ -419,13 +425,16 @@ test('preset personalizado se guarda como borrador y se publica sin cambiar perm
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/content/settings/restaurant-settings');
-  await page.getByLabel('Preset visual').selectOption('modern');
+  await page.getByText('Identidad visual y opciones avanzadas', { exact: true }).click();
+  await page.getByLabel('Diseño base').selectOption('modern');
   await expect(page.getByLabel('Vista previa orientativa del tema')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
     true,
   );
   await page.getByRole('button', { name: 'Guardar borrador', exact: true }).click();
-  await expect(page.getByText('Borrador guardado. Todavía no se ha publicado.')).toBeVisible();
+  await expect(
+    page.getByText('Borrador guardado. Estos cambios todavía no son públicos.'),
+  ).toBeVisible();
   expect(saved).toBe(true);
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Publicar cambios ↗' }).click();
@@ -443,6 +452,7 @@ test('composición permite reordenar y ocultar sin borrar los bloques (API de en
 }) => {
   await mockedWorkspace(page, true);
   await page.goto('/content/page/page1');
+  await page.getByText('Bloques y composición de la página', { exact: true }).click();
   await page.getByText('Biblioteca de componentes', { exact: true }).click();
   await page.getByRole('searchbox', { name: 'Buscar componentes' }).fill('Separador');
   await page.getByRole('button', { name: 'Añadir Separador', exact: true }).click();
@@ -451,8 +461,11 @@ test('composición permite reordenar y ocultar sin borrar los bloques (API de en
   await page.getByRole('button', { name: 'Bajar bloque 1', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Mostrar bloque 2', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Guardar borrador', exact: true }).click();
-  await expect(page.getByText('Borrador guardado. Todavía no se ha publicado.')).toBeVisible();
+  await expect(
+    page.getByText('Borrador guardado. Estos cambios todavía no son públicos.'),
+  ).toBeVisible();
   await page.reload();
+  await page.getByText('Bloques y composición de la página', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Mostrar bloque 2', exact: true })).toBeVisible();
   page.once('dialog', (dialog) => dialog.dismiss());
   await page.getByRole('button', { name: 'Quitar bloque 1', exact: true }).click();
@@ -500,65 +513,23 @@ test('client Admin has editorial controls but cannot change design, modules or t
   });
   await page.goto('/content/settings/restaurant-settings');
   await expect(page.getByLabel(/^Concepto/)).toBeVisible();
-  await expect(page.getByLabel('Preset visual')).toHaveCount(0);
+  await expect(page.getByLabel('Diseño base')).toHaveCount(0);
   await expect(page.getByText('Logo', { exact: true })).toHaveCount(0);
   await page.getByLabel(/^Concepto/).fill('Texto editado por el cliente');
   await page.getByRole('button', { name: 'Guardar borrador', exact: true }).click();
-  await expect(page.getByText('Borrador guardado. Todavía no se ha publicado.')).toBeVisible();
+  await expect(
+    page.getByText('Borrador guardado. Estos cambios todavía no son públicos.'),
+  ).toBeVisible();
   await page.goto('/modules');
   await expect(page.getByRole('button', { name: /^(Activar|Desactivar)$/ })).toHaveCount(0);
-  const release = {
-    template_key: 'restaurant-editorial',
-    version: '0.3.0',
-    source_commit: 'a'.repeat(40),
-    distribution_hash: 'b'.repeat(64),
-    configuration_contract: 1,
-    content_contract: 'salitre-v1',
-    visual_contract: 2,
-  };
-  await page.route(`https://${project}.supabase.co/rest/v1/template_releases*`, (route) =>
-    route.fulfill({ json: [release] }),
-  );
-  await page.route(`https://${project}.supabase.co/rest/v1/restaurant_websites*`, (route) =>
-    route.fulfill({
-      json: {
-        restaurant_id: restaurantId,
-        installed_template_key: release.template_key,
-        installed_version: release.version,
-        desired_template_key: null,
-        desired_version: null,
-        revision: 1,
-        verified_run_id: '123',
-        verified_at: '2026-11-01T00:00:00Z',
-      },
-    }),
-  );
-  let domainStatus = 'dns_pending';
-  const hostname = 'reservas.example.test';
-  await page.route(`https://${project}.supabase.co/rest/v1/restaurant_domains*`, (route) => {
-    const url = new URL(route.request().url());
-    expect(url.searchParams.get('restaurant_id')).toBe('eq.' + restaurantId);
-    return route.fulfill({
-      json: {
-        hostname,
-        mode: 'subdomain',
-        target: 'restaurant-owner.github.io',
-        status: domainStatus,
-        records: [{ type: 'CNAME', name: hostname, value: 'restaurant-owner.github.io' }],
-      },
-    });
-  });
+  await expect(page).toHaveURL(/\/$/);
   await page.goto('/settings');
-  await expect(page.getByText(`${hostname} · Pendiente de verificación`)).toBeVisible();
-  await expect(page.getByRole('link', { name: hostname })).toHaveCount(0);
-  domainStatus = 'verified';
-  await page.reload();
-  await expect(page.getByRole('link', { name: hostname })).toHaveAttribute(
-    'href',
-    `https://${hostname}/`,
-  );
-  await expect(page.getByText('Instalada: restaurant-editorial · 0.3.0')).toBeVisible();
-  await expect(page.getByLabel('Versión aprobada del template')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/content\/settings\/restaurant-settings$/);
+  await expect(page.getByText('Template y versión de la web')).toHaveCount(0);
+  await page.goto('/administration/settings');
+  await expect(page.getByText('Esta configuración requiere Super Admin.')).toBeVisible();
+  await page.goto('/administration/modules');
+  await expect(page.getByRole('alert')).toHaveText('Requiere Super Admin.');
   await page.goto('/administration');
   await expect(page.getByRole('alert')).toHaveText('Requiere Super Admin.');
   await expect(page.getByRole('heading', { name: 'Crear un restaurante' })).toHaveCount(0);
@@ -815,11 +786,7 @@ test('el propietario navega con teclado y abre la configuración editorial a 320
   await expect(menu).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await page.keyboard.press('Enter');
-  await dialog.getByRole('link', { name: 'Contenido', exact: true }).click();
-  await page
-    .getByRole('navigation', { name: 'Tipos de contenido' })
-    .locator('a[href="/content/settings/restaurant-settings"]')
-    .click();
+  await dialog.getByRole('link', { name: 'Configuración', exact: true }).click();
   await expect(page).toHaveURL(/\/content\/settings\/restaurant-settings$/);
   await expect(page.getByText('Nuevo · sin guardar')).toBeVisible();
 });
@@ -865,10 +832,13 @@ test('un cliente crea, edita y publica la primera historia desde un dataset vac�
   await page.getByRole('textbox', { name: 'Título *', exact: true }).fill('Nuestra historia');
   await page.getByRole('textbox', { name: 'Historia *', exact: true }).fill('Texto inicial');
   await page.getByRole('textbox', { name: 'Filosofía *', exact: true }).fill('Cocina local');
+  await page.getByText('Equipo y chef', { exact: true }).click();
   await page.getByRole('textbox', { name: 'Chef *', exact: true }).fill('Chef de prueba');
   await page.getByRole('textbox', { name: 'Biografía *', exact: true }).fill('Biografía de prueba');
   await page.getByRole('button', { name: 'Guardar borrador' }).click();
-  await expect(page.getByText('Borrador guardado. Todavía no se ha publicado.')).toBeVisible();
+  await expect(
+    page.getByText('Borrador guardado. Estos cambios todavía no son públicos.'),
+  ).toBeVisible();
   await page.getByRole('textbox', { name: 'Historia *', exact: true }).fill('Texto editado');
   await page.getByRole('button', { name: 'Guardar borrador' }).click();
   await expect(page.getByRole('button', { name: 'Publicar cambios' })).toBeEnabled();
@@ -1024,6 +994,7 @@ test('guarda una página incompleta, conserva la edición al abrir la guía y en
   });
   await page.setViewportSize({ width: 768, height: 960 });
   await page.goto('/content/page/page1');
+  await page.getByText('Bloques y composición de la página', { exact: true }).click();
   await page.getByText('Biblioteca de componentes', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Añadir Imagen y texto' })).toBeVisible();
   await page.screenshot({ path: 'test-results/biblioteca-componentes.png', fullPage: true });
@@ -1037,9 +1008,12 @@ test('guarda una página incompleta, conserva la edición al abrir la guía y en
   await expect(panel).toBeVisible();
   await panel.locator('summary').click();
   await page.getByRole('button', { name: 'Guardar borrador', exact: true }).click();
-  await expect(page.getByText('Borrador guardado. Todavía no se ha publicado.')).toBeVisible();
+  await expect(
+    page.getByText('Borrador guardado. Estos cambios todavía no son públicos.'),
+  ).toBeVisible();
   await page.screenshot({ path: 'test-results/borrador-contextual.png', fullPage: true });
   await page.reload();
+  await page.getByText('Bloques y composición de la página', { exact: true }).click();
   await expect(panel).toBeVisible();
   if ((await panel.getAttribute('open')) !== null) await panel.locator('summary').click();
   await page.getByRole('button', { name: /^Publicar cambios/ }).click();
@@ -1068,7 +1042,7 @@ test('Super Admin asigna varios restaurantes en una invitación aislada', async 
   await expect(
     page
       .getByRole('navigation', { name: 'Navegación del espacio' })
-      .getByText('Administración de plataforma', { exact: true }),
+      .getByText('Administración', { exact: true }),
   ).toBeVisible();
   await page.getByLabel('Correo electrónico').fill('client@example.test');
   await page.getByLabel('Restaurante de prueba', { exact: true }).check();
@@ -1196,7 +1170,8 @@ test('Administración recupera un borrado parcial de sus checkpoints y usa un se
   ).toBeVisible();
   await page.getByLabel('Restaurante', { exact: true }).selectOption(restaurantId);
   await expect(page.getByText('Eliminación parcial.', { exact: false })).toHaveCount(0);
-  await page.getByText('Gestión de módulos', { exact: true }).click();
+  await page.goto('/administration/modules');
+  await page.getByLabel('Restaurante', { exact: true }).selectOption(restaurantId);
   await expect(page.getByRole('heading', { name: 'Blog' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Reservas' })).toHaveCount(0);
   expect([...new Set(calls)]).toEqual(['removal_list', 'removal_verify_sanity']);
@@ -1269,7 +1244,7 @@ test('el Super Admin confirma el DNS de un expediente previo y lo consulta en el
     page.getByRole('status').filter({ hasText: 'Restaurante eliminado correctamente' }),
   ).toBeVisible();
   await expect(selector.locator('option[value="' + b + '"]')).toHaveCount(0);
-  await page.getByText('Historial de eliminaciones', { exact: true }).click();
+  await page.goto('/administration/removals');
   await page.getByText('Segundo restaurante', { exact: true }).click();
   await expect(page.getByText(/Retirada confirmada el/)).toBeVisible();
   await expect(page.getByText('owner/second-fixture', { exact: false })).toBeVisible();
@@ -1371,7 +1346,8 @@ test('Super Admin consulta el consumo mensual y lo actualiza al traducir y cambi
   await page.goto('/administration');
   const selector = page.getByLabel('Restaurante', { exact: true });
   await selector.selectOption(restaurantId);
-  await page.getByText('Gestión de módulos', { exact: true }).click();
+  await page.goto('/administration/modules');
+  await page.getByLabel('Restaurante', { exact: true }).selectOption(restaurantId);
   const usage = page.getByRole('region', { name: 'Consumo de traducción' });
   await expect(usage).toContainText('diciembre de 2026');
   await expect(usage).toContainText('Restaurante1.185 caracteres');
@@ -1436,7 +1412,8 @@ test('el idioma muestra el progreso real y confirma la retirada y la reactivaci�
   });
   await page.goto('/administration');
   await page.getByLabel('Restaurante', { exact: true }).selectOption(restaurantId);
-  await page.getByText('Gestión de módulos', { exact: true }).click();
+  await page.goto('/administration/modules');
+  await page.getByLabel('Restaurante', { exact: true }).selectOption(restaurantId);
   const languagesPanel = page.getByRole('region', { name: 'Idiomas de la web' });
   await page.clock.install();
   await languagesPanel.getByRole('button', { name: 'Deshabilitar English', exact: true }).click();
@@ -1536,7 +1513,237 @@ test('Vista general presenta analítica por periodo con datos agregados y cabe e
   await page.setViewportSize({ width: 390, height: 844 });
   await panel.getByLabel('Periodo').selectOption('7');
   await expect(panel.getByText('21', { exact: true })).toBeVisible();
-  expect([...new Set(periods)]).toEqual([30, 7]);
+  await panel.getByLabel('Periodo').selectOption('90');
+  await expect.poll(() => [...new Set(periods)]).toEqual([30, 7, 90]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: 'test-results/analytics-mobile.png', fullPage: true });
+});
+
+test('Super Admin conserva la consulta de dominio y versión', async ({ page }) => {
+  await mockedWorkspace(page, true);
+  const release = {
+    template_key: 'restaurant-editorial',
+    version: '0.3.0',
+    source_commit: 'a'.repeat(40),
+    distribution_hash: 'b'.repeat(64),
+    configuration_contract: 1,
+    content_contract: 'salitre-v1',
+    visual_contract: 2,
+  };
+  await page.route(`https://${project}.supabase.co/rest/v1/template_releases*`, (route) =>
+    route.fulfill({ json: [release] }),
+  );
+  await page.route(`https://${project}.supabase.co/rest/v1/restaurant_websites*`, (route) =>
+    route.fulfill({
+      json: {
+        restaurant_id: restaurantId,
+        installed_template_key: release.template_key,
+        installed_version: release.version,
+        desired_template_key: null,
+        desired_version: null,
+        revision: 1,
+        verified_run_id: '123',
+        verified_at: '2026-11-01T00:00:00Z',
+      },
+    }),
+  );
+  let domainStatus = 'dns_pending';
+  const hostname = 'reservas.example.test';
+  await page.route(`https://${project}.supabase.co/rest/v1/restaurant_domains*`, (route) => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get('restaurant_id')).toBe('eq.' + restaurantId);
+    return route.fulfill({
+      json: {
+        hostname,
+        mode: 'subdomain',
+        target: 'restaurant-owner.github.io',
+        status: domainStatus,
+        records: [{ type: 'CNAME', name: hostname, value: 'restaurant-owner.github.io' }],
+      },
+    });
+  });
+  await page.goto('/administration/settings');
+  await expect(page.getByText(`${hostname} · Pendiente de verificación`)).toBeVisible();
+  await expect(page.getByRole('link', { name: hostname })).toHaveCount(0);
+  domainStatus = 'verified';
+  await page.reload();
+  await expect(page.getByRole('link', { name: hostname })).toHaveAttribute(
+    'href',
+    `https://${hostname}/`,
+  );
+  await expect(page.getByText('Instalada: restaurant-editorial · 0.3.0')).toBeVisible();
+  await expect(page.getByLabel('Versión aprobada del template')).toBeVisible();
+});
+
+test('Carta conserva enlaces directos y filtros, y el menú es accesible en cinco anchos', async ({
+  page,
+}) => {
+  await mockedWorkspace(page, false, true, true);
+  await page.route('**/functions/v1/content', async (route) => {
+    const { action, kind } = route.request().postDataJSON();
+    if (action !== 'list' || !['dish', 'category'].includes(kind)) return route.fallback();
+    return route.fulfill({
+      json:
+        kind === 'category'
+          ? [{ id: 'mains', title: 'Principales', published: true, draft: false }]
+          : [
+              {
+                id: 'dish1',
+                title: 'Papas con mojo',
+                published: true,
+                draft: false,
+                price: 8.5,
+                categoryId: 'mains',
+                available: true,
+              },
+              {
+                id: 'dish2',
+                title: 'Sopa',
+                published: true,
+                draft: true,
+                price: 7,
+                categoryId: 'mains',
+                available: false,
+              },
+            ],
+    });
+  });
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/content/dish');
+  await expect(page.getByRole('heading', { name: 'Platos' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Papas con mojo/ })).toContainText('Principales');
+  await expect(page.getByRole('link', { name: /Papas con mojo/ })).toContainText(/8,50/);
+  await page.getByLabel('Disponibilidad', { exact: true }).selectOption('yes');
+  await expect(page.getByRole('link', { name: /Sopa/ })).toHaveCount(0);
+  await page.getByLabel('Disponibilidad', { exact: true }).selectOption('');
+  await expect(page.getByRole('link', { name: /Sopa/ })).toBeVisible();
+  await page.getByLabel('Estado editorial').selectOption('pending');
+  await expect(page.getByRole('link', { name: /Papas con mojo/ })).toHaveCount(0);
+  for (const width of [1440, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const menu = page.getByRole('button', { name: 'Menú', exact: true });
+    if (width <= 1024) await menu.click();
+    const navigation = page.getByRole('navigation', { name: 'Navegación del espacio' });
+    await expect(navigation.getByRole('link', { name: 'Platos', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(navigation.getByRole('button', { name: 'Plegar Carta' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    await expect(navigation.getByRole('link', { name: 'Blog', exact: true })).toBeVisible();
+    await expect(navigation.getByRole('link', { name: 'Ver mi web' })).toHaveAttribute(
+      'href',
+      'https://restaurant.example.test/',
+    );
+    await expect(navigation.getByRole('link', { name: /Módulos|Administración/ })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await page.screenshot({ path: test.info().outputPath(`carta-${width}.png`), fullPage: true });
+    if (width <= 1024) {
+      await page.keyboard.press('Escape');
+      await expect(menu).toBeFocused();
+    }
+  }
+  expect(errors).toEqual([]);
+  await page.getByLabel('Restaurante', { exact: true }).selectOption(b);
+  await expect(page.getByRole('link', { name: 'Ver mi web' })).toHaveCount(0);
+  await page.goto('/content/post');
+  await expect(
+    page.getByRole('heading', { name: 'Este espacio no está disponible.' }),
+  ).toBeVisible();
+});
+
+test('Idiomas es una consulta editorial sin acciones ni datos de consumo para clientes', async ({
+  page,
+}) => {
+  await mockedWorkspace(page);
+  const actions: string[] = [];
+  await page.route('**/functions/v1/translations', async (route) => {
+    const input = route.request().postDataJSON();
+    actions.push(input.action);
+    expect(input.restaurantId).toBe(restaurantId);
+    return route.fulfill({
+      json: [{ language: 'en', enabled: true, state: 'available', error_code: null }],
+    });
+  });
+  await page.goto('/settings/languages');
+  await expect(page.getByRole('heading', { name: 'Idiomas', exact: true })).toBeVisible();
+  await expect(page.getByText('English', { exact: true })).toBeVisible();
+  await expect(page.getByText('Español · Idioma principal', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /habilitar|reanudar/i })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Consumo de traducción' })).toHaveCount(0);
+  expect([...new Set(actions)]).toEqual(['status']);
+  await page.screenshot({ path: test.info().outputPath('idiomas-cliente.png'), fullPage: true });
+});
+
+test('editor del plato prioriza precio y disponibilidad y conserva los dos campos de alérgenos', async ({
+  page,
+}) => {
+  await mockedWorkspace(page);
+  let snapshot = {
+    id: 'dish1',
+    kind: 'dish',
+    publishedRev: 'before',
+    draftRev: null as string | null,
+    document: {
+      name: 'Papas con mojo',
+      description: 'Papas y mojo',
+      price: 8.5,
+      category: { _type: 'reference', _ref: 'mains' },
+      available: true,
+      visible: true,
+      order: 1,
+      allergenCodes: ['nuts'],
+      allergens: ['Trazas indicadas por cocina'],
+    },
+  };
+  await page.route('**/functions/v1/content', async (route) => {
+    const input = route.request().postDataJSON();
+    if (input.kind === 'category' && input.action === 'list') {
+      return route.fulfill({
+        json: [{ id: 'mains', title: 'Principales', published: true, draft: false }],
+      });
+    }
+    if (input.kind !== 'dish') return route.fallback();
+    expect(input.restaurantId).toBe(restaurantId);
+    if (input.action === 'save') {
+      expect(input.publishedRev).toBe('before');
+      snapshot = { ...snapshot, draftRev: 'edited', document: input.document };
+    }
+    return route.fulfill({ json: snapshot });
+  });
+  await page.goto('/content/dish/dish1');
+  const mainFields = page.getByRole('group', { name: 'Información principal' });
+  await expect(mainFields.getByRole('spinbutton', { name: /Precio/ })).toHaveValue('8.5');
+  await expect(mainFields.getByRole('combobox', { name: /Categoría/ })).toHaveValue('mains');
+  await expect(mainFields.getByRole('checkbox', { name: 'Disponible', exact: true })).toBeChecked();
+  const allergens = page.getByRole('group', { name: 'Alérgenos', exact: true });
+  await expect(allergens.getByRole('checkbox')).toHaveCount(14);
+  await expect(allergens.getByRole('textbox')).toHaveValue('Trazas indicadas por cocina');
+  await expect(page.getByRole('button', { name: /^Publicar cambios/ })).toBeDisabled();
+  await mainFields.getByRole('spinbutton', { name: /Precio/ }).fill('9.5');
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  await expect(
+    page.getByText('Borrador guardado. Estos cambios todavía no son públicos.'),
+  ).toBeVisible();
+  expect(snapshot.document).toMatchObject({
+    price: 9.5,
+    allergenCodes: ['nuts'],
+    allergens: ['Trazas indicadas por cocina'],
+  });
+  await expect(page.getByRole('button', { name: /^Publicar cambios/ })).toBeEnabled();
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await page.screenshot({
+      path: test.info().outputPath(`editar-plato-${width}.png`),
+      fullPage: true,
+    });
+  }
 });

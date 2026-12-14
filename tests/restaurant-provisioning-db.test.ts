@@ -48,6 +48,7 @@ beforeAll(async () => {
     '20261210161818_editorial_translation_usage.sql',
     '20261210215728_native_web_analytics.sql',
     '20261210224705_analytics_private_transport.sql',
+    '20261214131000_restaurant_web_summary.sql',
   ])
     await db.exec(await readFile(`supabase/migrations/${migration}`, 'utf8'));
   await db.exec(`insert into auth.users values('${admin}','admin@example.com'),('${client}','client@example.com'),('${outsider}','other@example.com');
@@ -933,4 +934,53 @@ it('isolates analytics operations, protects private rows and grants one lease pe
     state: 'pending',
     cache: null,
   });
+});
+
+it('exposes only the public link of a tenant with confirmed deployment evidence', async () => {
+  const target = id(230);
+  const integrationId = id(231);
+  const deploymentId = id(232);
+  await db.exec(`
+    insert into public.restaurants(id,name,slug,status) values('${target}','Link fixture','link-fixture','active');
+    insert into public.restaurant_memberships(restaurant_id,user_id,role,status)
+      values('${target}','${client}','restaurant_owner','active');
+    insert into public.restaurant_integrations(id,restaurant_id,provider,external_project_id,external_dataset)
+      values('${integrationId}','${target}','sanity','public127','production');
+    insert into public.website_deployments(id,restaurant_id,integration_id,project_id,dataset,repository,repository_id,site_url)
+      values('${deploymentId}','${target}','${integrationId}','public127','production','Test/summary-fixture','232','https://fixture.example/restaurant/');
+    insert into public.website_deployment_runs(deployment_id,run_id,run_attempt,head_sha,state)
+      values('${deploymentId}','232',1,'${'e'.repeat(40)}','ready');
+  `);
+  async function summary(actor: string) {
+    return asUser(
+      actor,
+      async () =>
+        (
+          await db.query<{ result: unknown }>(
+            'select public.restaurant_web_summary($1) as result',
+            [target],
+          )
+        ).rows[0].result,
+    );
+  }
+  expect(await summary(client)).toBeNull();
+  await db.query(
+    "update public.website_deployment_runs set state='succeeded' where deployment_id=$1",
+    [deploymentId],
+  );
+  expect(await summary(client)).toEqual({
+    url: 'https://fixture.example/restaurant/',
+    confirmedAt: expect.any(String),
+  });
+  expect(await summary(admin)).toEqual(await summary(client));
+  expect(await summary(outsider)).toBeNull();
+  expect(
+    (
+      await db.query<{ allowed: boolean }>(
+        "select has_function_privilege('anon','public.restaurant_web_summary(uuid)','EXECUTE') as allowed",
+      )
+    ).rows[0].allowed,
+  ).toBe(false);
+  await db.query("update public.restaurants set status='suspended' where id=$1", [target]);
+  expect(await summary(client)).toBeNull();
 });

@@ -81,7 +81,7 @@ export function AuthPage({ mode = 'login' }: { mode?: 'login' | 'reset' | 'updat
     <main className="auth-layout">
       <aside className="auth-story">
         <Link to="/login" className="brand">
-          restaurant<span>platform / workspace</span>
+          CodeCanario
         </Link>
         <div>
           <p className="eyebrow">El oficio de cuidar cada detalle</p>
@@ -91,7 +91,6 @@ export function AuthPage({ mode = 'login' }: { mode?: 'login' | 'reset' | 'updat
         <small>Gestión privada · Acceso por invitación</small>
       </aside>
       <section className="auth-form">
-        <p className="eyebrow">Restaurant Platform</p>
         <h2>
           {mode === 'login'
             ? 'Bienvenido de nuevo'

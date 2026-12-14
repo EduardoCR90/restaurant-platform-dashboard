@@ -40,7 +40,7 @@ const status: Record<
   pending: {
     tone: 'pending',
     title: 'Integración pendiente',
-    description: 'La analítica se prepara al instalar una versión compatible del template.',
+    description: 'La medición se mostrará cuando esté configurada en esta web.',
   },
   preparing: {
     tone: 'progress',
@@ -94,8 +94,12 @@ function Breakdown({
   title,
   rows,
   label = pageLabel,
+  dimension,
+  unknown,
 }: {
   title: string;
+  dimension: string;
+  unknown: string;
   rows: Report['pages'];
   label?: (value: string) => string;
 }) {
@@ -107,7 +111,7 @@ function Breakdown({
         <table>
           <thead>
             <tr>
-              <th scope="col">Origen</th>
+              <th scope="col">{dimension}</th>
               <th scope="col">Total</th>
               <th scope="col">Distribución</th>
             </tr>
@@ -115,7 +119,9 @@ function Breakdown({
           <tbody>
             {rows.slice(0, 8).map((row) => (
               <tr key={row.label}>
-                <th scope="row">{label(row.label)}</th>
+                <th scope="row">
+                  {row.label.trim().toLowerCase() === '(not set)' ? unknown : label(row.label)}
+                </th>
                 <td>{number.format(row.count)}</td>
                 <td>{percent.format(row.count / total)}</td>
               </tr>
@@ -149,6 +155,9 @@ function Timeline({ values }: { values: Report['series'] }) {
           <p className="analytics-legend">
             <span>Visitantes</span> <span>Visitas</span>
           </p>
+          <p className="analytics-date-range">
+            {display(values[0].date)} – {display(values[values.length - 1].date)}
+          </p>
           <svg
             viewBox="0 0 600 170"
             role="img"
@@ -157,6 +166,22 @@ function Timeline({ values }: { values: Report['series'] }) {
             <path d="M20 20 H580 M20 88 H580 M20 155 H580" className="analytics-gridlines" />
             <polyline points={line('visitors')} className="analytics-visitors" />
             <polyline points={line('visits')} className="analytics-visits" />
+            {values.length === 1 && (
+              <>
+                <circle
+                  cx="20"
+                  cy={155 - (values[0].visitors * 135) / maximum}
+                  r="4"
+                  className="analytics-visitors"
+                />
+                <circle
+                  cx="20"
+                  cy={155 - (values[0].visits * 135) / maximum}
+                  r="2"
+                  className="analytics-visits"
+                />
+              </>
+            )}
           </svg>
           <details>
             <summary>Ver datos diarios</summary>
@@ -187,19 +212,20 @@ function Timeline({ values }: { values: Report['series'] }) {
   );
 }
 const indicators = [
-  ['visitors', 'Visitantes'],
-  ['visits', 'Visitas'],
-  ['views', 'Páginas vistas'],
-  ['contacts', 'Acciones de contacto'],
+  ['visitors', 'Visitantes', 'Personas activas estimadas por GA4.'],
+  ['visits', 'Visitas', 'Sesiones de navegación. Una persona puede tener varias.'],
+  ['views', 'Páginas vistas', 'Aperturas de páginas, incluidas las repetidas.'],
+  ['contacts', 'Acciones de contacto', 'Clics de contacto, sin confirmar reservas.'],
 ] as const;
 function ReportView({ report }: { report: Report }) {
   return (
     <>
       <dl className="analytics-kpis">
-        {indicators.map(([key, label]) => (
+        {indicators.map(([key, label, definition]) => (
           <div key={key}>
             <dt>{label}</dt>
             <dd>{number.format(report.current[key])}</dd>
+            <small>{definition}</small>
             {report.previous[key] > 0 && (
               <small>
                 {percent.format(
@@ -218,25 +244,52 @@ function ReportView({ report }: { report: Report }) {
           <p>
             <strong>{number.format(report.menuViews)}</strong> visitas a la carta
           </p>
-          <Breakdown title="Páginas más visitadas" rows={report.pages} />
+          <Breakdown
+            title="Páginas más visitadas"
+            dimension="Página"
+            unknown="Página sin identificar"
+            rows={report.pages}
+          />
         </section>
         <section>
-          <Breakdown title="Acciones de potenciales clientes" rows={report.contacts} />
+          <Breakdown
+            title="Acciones de potenciales clientes"
+            dimension="Acción"
+            unknown="Acción sin identificar"
+            rows={report.contacts}
+          />
           <p className="muted">
             Son señales de intención de contacto. Las reservas se gestionan por separado.
           </p>
         </section>
-        <Breakdown title="Países y mercados" rows={report.countries} />
-        <Breakdown title="Dispositivos" rows={report.devices} />
+        <Breakdown
+          title="Países y mercados"
+          dimension="País"
+          unknown="País sin identificar"
+          rows={report.countries}
+        />
+        <Breakdown
+          title="Dispositivos"
+          dimension="Dispositivo"
+          unknown="Dispositivo sin identificar"
+          rows={report.devices}
+        />
         <section>
           <Breakdown
             title="Visitas por idioma"
+            dimension="Idioma"
+            unknown="Idioma sin identificar"
             rows={report.languages}
             label={(key) => languages[key as Language] ?? key}
           />
           <p className="muted">Una visita puede incluir páginas en varios idiomas.</p>
         </section>
-        <Breakdown title="Canales de adquisición" rows={report.channels} />
+        <Breakdown
+          title="Canales de adquisición"
+          dimension="Canal"
+          unknown="Canal sin atribuir"
+          rows={report.channels}
+        />
       </div>
     </>
   );

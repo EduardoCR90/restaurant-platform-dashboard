@@ -2,9 +2,9 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { RestaurantProvider, useRestaurant } from '../src/features/restaurants/RestaurantProvider';
-import { loadWorkspace } from '../src/services/platform';
+import { loadRestaurantWeb, loadWorkspace } from '../src/services/platform';
 import { canUseContent } from '../shared/access';
-vi.mock('../src/services/platform', () => ({ loadWorkspace: vi.fn() }));
+vi.mock('../src/services/platform', () => ({ loadWorkspace: vi.fn(), loadRestaurantWeb: vi.fn() }));
 vi.mock('../src/features/auth/AuthProvider', () => ({
   useAuth: () => ({ session: { user: { id: 'user' } } }),
 }));
@@ -22,6 +22,7 @@ function Viewer() {
 }
 beforeEach(() => {
   localStorage.clear();
+  vi.mocked(loadRestaurantWeb).mockResolvedValue(null);
   vi.mocked(loadWorkspace).mockResolvedValue({
     restaurants: [
       { id: 'a', name: 'A', slug: 'a', status: 'active' },

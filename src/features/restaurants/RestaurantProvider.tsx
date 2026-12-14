@@ -1,5 +1,10 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { loadWorkspace, type Workspace, type Restaurant } from '../../services/platform';
+import {
+  loadRestaurantWeb,
+  loadWorkspace,
+  type Workspace,
+  type Restaurant,
+} from '../../services/platform';
 import { useAuth } from '../auth/AuthProvider';
 import { canUseContent, type Role } from '../../../shared/access';
 type Value = {
@@ -12,12 +17,21 @@ type Value = {
   role: Role | null;
   contentAllowed: boolean;
   blogAllowed: boolean;
+  legalAllowed: boolean;
+  websiteLanguagesAllowed: boolean;
+  website: Awaited<ReturnType<typeof loadRestaurantWeb>>;
+  websiteState: 'loading' | 'error' | 'checked';
 };
 const Context = createContext<Value | null>(null);
 export function RestaurantProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth();
   const [data, setData] = useState<Workspace | null>(null);
   const [selected, setSelected] = useState('');
+  const [web, setWeb] = useState<{
+    restaurantId: string;
+    state: Value['websiteState'];
+    value: Value['website'];
+  }>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   async function reload() {
@@ -64,6 +78,21 @@ export function RestaurantProvider({ children }: { children: ReactNode }) {
   }, [session?.user.id]);
   const restaurant =
     data?.restaurants.find((r) => r.id === selected) || data?.restaurants[0] || null;
+  const restaurantId = restaurant?.id;
+  useEffect(() => {
+    if (!restaurantId || restaurant?.status !== 'active') return;
+    let active = true;
+    void loadRestaurantWeb(restaurantId)
+      .then((value) => {
+        if (active) setWeb({ restaurantId, state: 'checked', value });
+      })
+      .catch(() => {
+        if (active) setWeb({ restaurantId, state: 'error', value: null });
+      });
+    return () => {
+      active = false;
+    };
+  }, [restaurantId, restaurant?.status, session?.user.id]);
   const role =
     data?.memberships.find(
       (m) =>
@@ -81,8 +110,14 @@ export function RestaurantProvider({ children }: { children: ReactNode }) {
       (m) =>
         m.restaurant_id === restaurant?.id && m.module_key === 'content_management' && m.enabled,
     ) ?? false;
+  const managesRestaurant =
+    restaurant?.status === 'active' &&
+    (data?.admin === true || role === 'restaurant_owner' || role === 'restaurant_manager');
+  const currentWeb =
+    restaurant?.status === 'active' && web?.restaurantId === restaurantId ? web : undefined;
   function select(id: string) {
     if (!data?.restaurants.some((r) => r.id === id)) return;
+    setWeb(undefined);
     setSelected(id);
     try {
       localStorage.setItem('restaurant-preference', id);
@@ -100,6 +135,12 @@ export function RestaurantProvider({ children }: { children: ReactNode }) {
         loading,
         error,
         role,
+        legalAllowed: managesRestaurant,
+        websiteLanguagesAllowed:
+          managesRestaurant && canUseContent(role, data?.admin ?? false, granted, enabled),
+        website: currentWeb?.value ?? null,
+        websiteState:
+          currentWeb?.state ?? (restaurant?.status === 'active' ? 'loading' : 'checked'),
         blogAllowed:
           restaurant?.status === 'active' &&
           canUseContent(role, data?.admin ?? false, granted, enabled) &&

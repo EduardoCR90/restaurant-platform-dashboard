@@ -2,7 +2,7 @@ import { TranslationEditor } from '../translations/TranslationEditor';
 import { StatusBanner } from '../../components/StatusBanner';
 import { ActionFeedback } from '../../components/ActionFeedback';
 import { EditorialIssues, fieldIssues, revealFirstEditorialError } from './EditorialValidation';
-import { allergens } from '../../../shared/allergens';
+import { EditorialForm } from './EditorialForm';
 import { HistoricalSections } from './HistoricalSections';
 import { PublicationStatus } from '../publications/PublicationStatus';
 import { useUnsavedChanges } from '../../app/UnsavedChanges';
@@ -21,15 +21,16 @@ import { contentApi } from '../../services/platform';
 import { useRestaurant } from '../restaurants/RestaurantProvider';
 import { Feedback, Loading } from '../../components/Feedback';
 import { contentFields, initialDocument, normalizeDocument, kindLabels } from './fields';
-import { FormFields, type ReferenceOptions } from './Fields';
+import type { ReferenceOptions } from './Fields';
 import { BlockEditor } from './BlockEditor';
-function canEditLegal(ctx: ReturnType<typeof useRestaurant>) {
-  return (
-    ctx.restaurant?.status === 'active' &&
-    (ctx.data?.admin || ctx.role === 'restaurant_owner' || ctx.role === 'restaurant_manager')
-  );
-}
-const draftSaved = 'Borrador guardado. Todavía no se ha publicado.';
+const draftSaved = 'Borrador guardado. Estos cambios todavía no son públicos.';
+const currency = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
+const filterStateLabels = {
+  published: 'Publicado',
+  draft: 'Borrador',
+  pending: 'Pendiente',
+  withdrawn: 'Retirado',
+};
 
 export function ContentGate({
   children,
@@ -41,32 +42,15 @@ export function ContentGate({
   blog?: boolean;
 }) {
   const ctx = useRestaurant();
-  return (legal ? canEditLegal(ctx) : blog ? ctx.blogAllowed : ctx.contentAllowed) ? (
+  return (legal ? ctx.legalAllowed : blog ? ctx.blogAllowed : ctx.contentAllowed) ? (
     <>{children}</>
   ) : (
     <section>
       <p className="eyebrow">Acceso editorial</p>
       <h1>Este espacio no está disponible.</h1>
-      <p>
-        Necesitas un restaurante activo y permisos de propietario o responsable.
-        {!legal && ' El módulo de contenido también debe estar activo.'}
-      </p>
-      <Link to="/modules">Consultar módulos</Link>
+      <p>Consulta con el administrador de tu restaurante si necesitas acceso a esta sección.</p>
+      <Link to="/">Volver a Vista general</Link>
     </section>
-  );
-}
-function ContentNav() {
-  return (
-    <nav className="section-nav" aria-label="Tipos de contenido">
-      {(['page', 'category', 'dish', 'settings', 'story', 'gallery'] as const).map((kind) => (
-        <Link
-          key={kind}
-          to={singletonIds[kind] ? `/content/${kind}/${singletonIds[kind]}` : `/content/${kind}`}
-        >
-          {kindLabels[kind]}
-        </Link>
-      ))}
-    </nav>
   );
 }
 export function ContentList() {
@@ -79,6 +63,10 @@ export function ContentList() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [stateFilter, setStateFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [availabilityFilter, setAvailabilityFilter] = useState('');
+  const [categories, setCategories] = useState<ContentItem[]>([]);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let active = true;
@@ -89,10 +77,18 @@ export function ContentList() {
       setLoading(false);
       return;
     }
-    void contentApi
-      .list({ action: 'list', kind: loadedKind, restaurantId: ctx.restaurant.id })
-      .then((data) => {
-        if (active) setItems(data);
+    const restaurantId = ctx.restaurant.id;
+    void Promise.all([
+      contentApi.list({ action: 'list', kind: loadedKind, restaurantId }),
+      loadedKind === 'dish'
+        ? contentApi.list({ action: 'list', kind: 'category', restaurantId })
+        : [],
+    ])
+      .then(([data, categories]) => {
+        if (active) {
+          setItems(data);
+          setCategories(categories);
+        }
       })
       .catch((e) => {
         if (active) setError(e instanceof Error ? e.message : 'No se pudo cargar');
@@ -105,12 +101,15 @@ export function ContentList() {
     };
   }, [loadedKind, ctx.restaurant, allowed, retry]);
   if (!kind.success) return <p>Tipo de contenido no válido.</p>;
-  const visibleItems = items.filter((item) =>
-    item.title.toLowerCase().includes(search.trim().toLowerCase()),
+  const visibleItems = items.filter(
+    (item) =>
+      item.title.toLocaleLowerCase('es').includes(search.trim().toLocaleLowerCase('es')) &&
+      (!stateFilter || editorialState(item) === stateFilter) &&
+      (!categoryFilter || item.categoryId === categoryFilter) &&
+      (!availabilityFilter || item.available === (availabilityFilter === 'yes')),
   );
   return (
     <ContentGate blog={loadedKind === 'post'}>
-      <ContentNav />
       <p className="eyebrow">Edición y publicación</p>
       <div className="page-heading">
         <h1>{kindLabels[kind.data]}</h1>
@@ -131,20 +130,70 @@ export function ContentList() {
       <p className="lede">
         Tus cambios se guardan como borrador. Publicar los envía al flujo editorial de la web.
       </p>
-      <label className="search">
-        Buscar
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Nombre o título"
-        />
-      </label>
+      <div className="list-filters">
+        <label className="search">
+          Buscar
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Nombre o título"
+          />
+        </label>
+        <div>
+          <label htmlFor="list-state">Estado editorial</label>
+          <select
+            id="list-state"
+            value={stateFilter}
+            onChange={(event) => setStateFilter(event.target.value)}
+          >
+            <option value="">Todos los estados</option>
+            {Object.entries(filterStateLabels).map(([state, label]) => (
+              <option key={state} value={state}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+        {kind.data === 'dish' && (
+          <>
+            <div>
+              <label htmlFor="list-category">Categoría</label>
+              <select
+                id="list-category"
+                value={categoryFilter}
+                onChange={(event) => setCategoryFilter(event.target.value)}
+              >
+                <option value="">Todas las categorías</option>
+                {categories.map((category) => (
+                  <option value={category.id} key={category.id}>
+                    {category.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="list-availability">Disponibilidad</label>
+              <select
+                id="list-availability"
+                value={availabilityFilter}
+                onChange={(event) => setAvailabilityFilter(event.target.value)}
+              >
+                <option value="">Todas</option>
+                <option value="yes">Disponible</option>
+                <option value="no">No disponible</option>
+              </select>
+            </div>
+          </>
+        )}
+      </div>
+      {kind.data === 'page' && (
+        <p>
+          <Link to="/documentacion-componentes">Consultar la guía de componentes</Link>
+        </p>
+      )}
       <Feedback error={error} />
       {error && <button onClick={() => setRetry(retry + 1)}>Volver a intentar</button>}
-      {ctx.restaurant && (
-        <PublicationStatus key={ctx.restaurant.id} restaurantId={ctx.restaurant.id} />
-      )}
       {loading ? (
         <Loading />
       ) : (
@@ -154,6 +203,22 @@ export function ContentList() {
               <span>
                 <strong>{item.title}</strong>
                 <small>{editorialLabels[editorialState(item)]}</small>
+                {kind.data === 'dish' && (
+                  <small>
+                    {[
+                      categories.find((category) => category.id === item.categoryId)?.title ||
+                        'Sin categoría indicada',
+                      item.price === undefined
+                        ? 'Sin precio indicado'
+                        : currency.format(item.price),
+                      item.available === undefined
+                        ? 'Disponibilidad sin indicar'
+                        : item.available
+                          ? 'Disponible'
+                          : 'No disponible',
+                    ].join(' · ')}
+                  </small>
+                )}
               </span>
               <span aria-hidden="true">↗</span>
             </Link>
@@ -162,11 +227,15 @@ export function ContentList() {
             <p className="empty-note">No hay resultados para esta búsqueda.</p>
           )}
           {!items.length && !error && (
-            <p className="empty-note">
-              Todavía no hay contenido de este tipo. Crea el primero para comenzar.
-            </p>
+            <p className="empty-note">Aún no hay {kindLabels[kind.data].toLowerCase()}.</p>
           )}
         </div>
+      )}
+      {ctx.restaurant && (
+        <details className="editor-group">
+          <summary>Historial de actualizaciones</summary>
+          <PublicationStatus key={ctx.restaurant.id} restaurantId={ctx.restaurant.id} />
+        </details>
       )}
     </ContentGate>
   );
@@ -190,12 +259,13 @@ export function ContentEditor() {
   const location = useLocation();
   const createdDraftMessage = useRef(location.state?.savedDraft === true);
   const allowed =
-    kind === 'legal' ? !!canEditLegal(ctx) : kind === 'post' ? ctx.blogAllowed : ctx.contentAllowed;
+    kind === 'legal' ? !!ctx.legalAllowed : kind === 'post' ? ctx.blogAllowed : ctx.contentAllowed;
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [document, setDocument] = useState<JsonRecord>({});
   const [options, setOptions] = useState<ReferenceOptions>({ category: [], dish: [] });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [trackedPublication, setTrackedPublication] = useState<string>();
   const [publicationPending, setPublicationPending] = useState(false);
   const [publicationRefresh, setPublicationRefresh] = useState(0);
   const [error, setError] = useState('');
@@ -263,6 +333,10 @@ export function ContentEditor() {
       active = false;
     };
   }, [kind, id, ctx.restaurant, allowed, version, setDirty]);
+  useEffect(() => {
+    if (!loading && location.hash === '#horarios')
+      window.document.getElementById('horarios')?.scrollIntoView({ block: 'start' });
+  }, [loading, location.hash]);
   if (!kind || !id) return <p>Documento no válido.</p>;
   function change(next: JsonRecord) {
     if (
@@ -350,14 +424,21 @@ export function ContentEditor() {
       showError(reason, 'No se puede publicar este borrador.');
       return;
     }
+    const allergenReview =
+      kind === 'dish' && (!Array.isArray(document.allergenCodes) || !document.allergenCodes.length)
+        ? ' La lista de grupos oficiales está vacía. Revisa los ingredientes y el detalle libre antes de continuar.'
+        : '';
     if (
       !window.confirm(
-        '¿Publicar este borrador? Los cambios aparecerán cuando la web termine de actualizarse.',
+        '¿Publicar este borrador? Los cambios aparecerán cuando la web termine de actualizarse.' +
+          allergenReview,
       )
     )
       return;
     const finish = guard.beginOperation();
     setPublicationPending(true);
+    const operationId = crypto.randomUUID();
+    setTrackedPublication(operationId);
     setBusy(true);
     setActivity('Publicando contenido…');
     setIssues([]);
@@ -367,7 +448,7 @@ export function ContentEditor() {
       const next = await contentApi.document({
         restaurantId: ctx.restaurant.id,
         action: 'publish',
-        operationId: crypto.randomUUID(),
+        operationId,
         kind,
         id: snapshot.id,
         draftRev: snapshot.draftRev,
@@ -447,6 +528,8 @@ export function ContentEditor() {
     if (!snapshot) return;
     const finish = guard.beginOperation();
     setPublicationPending(action !== 'discard');
+    const operationId = action === 'discard' ? undefined : crypto.randomUUID();
+    if (operationId) setTrackedPublication(operationId);
     setActivity(action === 'discard' ? 'Descartando cambios…' : 'Guardando publicación…');
     setBusy(true);
     setError('');
@@ -462,7 +545,7 @@ export function ContentEditor() {
       const next =
         action === 'discard'
           ? (await contentApi.discard({ ...request, action })).snapshot
-          : await contentApi.document({ ...request, action, operationId: crypto.randomUUID() });
+          : await contentApi.document({ ...request, action, operationId });
       if (!mounted.current) return;
       setDirty(false);
       if (!next) {
@@ -471,6 +554,7 @@ export function ContentEditor() {
         return;
       }
       setSnapshot(next);
+
       baseline.current =
         next.draftRev || next.publishedRev
           ? normalizeDocument(kind, next.document)
@@ -499,7 +583,9 @@ export function ContentEditor() {
   }
   return (
     <ContentGate legal={kind === 'legal'} blog={kind === 'post'}>
-      {kind !== 'legal' && <ContentNav />}
+      {kind !== 'legal' && !singletonIds[kind] && (
+        <Link to={`/content/${kind}`}>← Volver a {kindLabels[kind].toLowerCase()}</Link>
+      )}
       {kind === 'settings' && document.isFictional === true && (
         <StatusBanner
           tone="pending"
@@ -507,31 +593,19 @@ export function ContentEditor() {
           description="Personaliza sus textos, imágenes, carta, alérgenos y contacto antes de lanzarla. Revisa también la indexación de cada página."
         />
       )}
-      <p className="eyebrow">{kindLabels[kind]}</p>
-      {snapshot && id !== 'new' && ctx.restaurant && (
-        <TranslationEditor
-          key={ctx.restaurant.id + ':' + snapshot.id}
-          restaurantId={ctx.restaurant.id}
-          kind={kind}
-          documentId={snapshot.id}
-          disabled={dirty || busy}
-          sourceRevision={snapshot.draftRev ?? snapshot.publishedRev}
-          refreshed={async () => {
-            const next = await contentApi.document({
-              restaurantId: ctx.restaurant!.id,
-              action: 'get',
-              kind,
-              id: snapshot.id,
-            });
-            if (mounted.current) setSnapshot(next);
-          }}
-        />
-      )}
+      {kind !== 'settings' && <p className="eyebrow">{kindLabels[kind]}</p>}
 
       <div className="page-heading">
         <h1>
           {id === 'new'
-            ? 'Crear contenido'
+            ? (
+                {
+                  dish: 'Crear plato',
+                  category: 'Crear categoría',
+                  page: 'Crear página',
+                  post: 'Crear entrada',
+                } as Partial<Record<string, string>>
+              )[kind] || 'Crear contenido'
             : String(document.title || document.name || kindLabels[kind])}
         </h1>
         <span className="badge">
@@ -563,7 +637,7 @@ export function ContentEditor() {
             </button>
             <span className="muted">
               {dirty
-                ? 'Cambios locales sin guardar'
+                ? 'Cambios sin guardar. La web todavía no cambia.'
                 : snapshot?.draftRev
                   ? 'Borrador guardado'
                   : 'Sin cambios locales'}
@@ -582,25 +656,12 @@ export function ContentEditor() {
           {(!error || Object.keys(document).length > 0) && (
             <EditorialIssues.Provider value={issues}>
               <form className="editor-form" onSubmit={save} noValidate>
-                {kind === 'page' && (
-                  <p>
-                    Sin bloques se conserva la composición original de las páginas habituales.
-                    Añadir bloques sustituye esa composición completa; no los añadas para cambiar
-                    solo un texto.
-                  </p>
-                )}
                 {kind === 'settings' && snapshot?.visualContractVersion !== 2 && (
                   <StatusBanner
                     tone="pending"
                     title="La configuración visual estará disponible al completar la actualización del servidor."
                     description="Recarga el documento después."
                   />
-                )}
-                {!ctx.data?.admin && (
-                  <p className="muted">
-                    Puedes editar contenidos, orden y visibilidad. El diseño global, el branding y
-                    la estructura los configura Super Admin.
-                  </p>
                 )}
                 {snapshot?.permissions?.designDraft && !snapshot.permissions.manageDesign && (
                   <StatusBanner
@@ -609,64 +670,9 @@ export function ContentEditor() {
                     description="Su publicación o descarte requiere Super Admin."
                   />
                 )}
-                {kind === 'legal' && (
-                  <div>
-                    <p>
-                      Los textos generados son borradores. Confirma los datos, los tratamientos y la
-                      revisión jurídica antes de publicar.
-                    </p>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        change({
-                          ...document,
-                          notice:
-                            document.notice ||
-                            `Este sitio presenta la actividad de ${document.ownerName || '[titular]'}. Contacto: ${document.email || '[correo del titular]'}.\n\n[Describe la actividad, las condiciones de uso y la información específica que resulte aplicable.]`,
-                          privacy:
-                            document.privacy ||
-                            `Responsable: ${document.controller || '[responsable del tratamiento]'}.\n\n[Describe cada tratamiento, su finalidad y base jurídica, destinatarios, transferencias, conservación, derechos y vías de reclamación.]`,
-                          cookies:
-                            document.cookies ||
-                            '[Describe las tecnologías que realmente usa este sitio, sus finalidades, duración y responsables. Indica cómo modificar o retirar el consentimiento cuando corresponda.]',
-                          reviewed: false,
-                        })
-                      }
-                    >
-                      Completar textos vacíos con un borrador
-                    </button>
-                  </div>
-                )}
                 <fieldset disabled={busy}>
-                  {kind === 'dish' && (
-                    <fieldset>
-                      <legend>Alérgenos confirmados del producto</legend>
-                      {Object.entries(allergens).map(([code, label]) => {
-                        const choices = Array.isArray(document.allergenCodes)
-                          ? document.allergenCodes
-                          : [];
-                        return (
-                          <label key={code}>
-                            <input
-                              type="checkbox"
-                              checked={choices.includes(code)}
-                              onChange={(event) =>
-                                change({
-                                  ...document,
-                                  allergenCodes: event.target.checked
-                                    ? [...choices, code]
-                                    : choices.filter((value) => value !== code),
-                                })
-                              }
-                            />
-                            {label}
-                          </label>
-                        );
-                      })}
-                    </fieldset>
-                  )}
-                  <FormFields
+                  <EditorialForm
+                    kind={kind}
                     definitions={contentFields(
                       kind,
                       document,
@@ -676,24 +682,63 @@ export function ContentEditor() {
                     value={document}
                     onChange={change}
                     options={options}
+                    legalDraft={
+                      kind === 'legal' ? (
+                        <div>
+                          <p>
+                            Los textos generados son borradores. Confirma los datos, los
+                            tratamientos y la revisión jurídica antes de publicar.
+                          </p>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              change({
+                                ...document,
+                                notice:
+                                  document.notice ||
+                                  `Este sitio presenta la actividad de ${document.ownerName || '[titular]'}. Contacto: ${document.email || '[correo del titular]'}.\n\n[Describe la actividad, las condiciones de uso y la información específica que resulte aplicable.]`,
+                                privacy:
+                                  document.privacy ||
+                                  `Responsable: ${document.controller || '[responsable del tratamiento]'}.\n\n[Describe cada tratamiento, su finalidad y base jurídica, destinatarios, transferencias, conservación, derechos y vías de reclamación.]`,
+                                cookies:
+                                  document.cookies ||
+                                  '[Describe las tecnologías que realmente usa este sitio, sus finalidades, duración y responsables. Indica cómo modificar o retirar el consentimiento cuando corresponda.]',
+                                reviewed: false,
+                              })
+                            }
+                          >
+                            Completar textos vacíos con un borrador
+                          </button>
+                        </div>
+                      ) : undefined
+                    }
                   />
-                  {kind === 'page' && snapshot?.visualContractVersion === 2 && (
-                    <HistoricalSections document={document} onChange={change} />
-                  )}
                   {kind === 'page' && (
-                    <BlockEditor
-                      manageDesign={
-                        ctx.data?.admin === true &&
-                        (id === 'new' || snapshot?.permissions?.manageDesign === true)
-                      }
-                      visualEnabled={snapshot?.visualContractVersion === 2}
-                      historical={['inicio', 'carta', 'restaurante', 'reservas'].includes(
-                        String((document.slug as { current?: string })?.current),
+                    <details className="editor-group">
+                      <summary>Bloques y composición de la página</summary>
+                      <p>
+                        Editar un bloque cambia sus textos e imágenes. Añadir bloques a una página
+                        de diseño original sustituye esa composición al publicar.
+                      </p>
+                      <Link to="/documentacion-componentes">Guía visual de componentes</Link>
+                      {snapshot?.visualContractVersion === 2 && (
+                        <HistoricalSections document={document} onChange={change} />
                       )}
-                      value={document.blocks}
-                      onChange={(blocks) => change({ ...document, blocks })}
-                      options={options}
-                    />
+                      <BlockEditor
+                        manageDesign={
+                          ctx.data?.admin === true &&
+                          (id === 'new' || snapshot?.permissions?.manageDesign === true)
+                        }
+                        visualEnabled={snapshot?.visualContractVersion === 2}
+                        historical={['inicio', 'carta', 'restaurante', 'reservas'].includes(
+                          String((document.slug as { current?: string })?.current),
+                        )}
+                        value={document.blocks}
+                        onChange={(blocks) => change({ ...document, blocks })}
+                        options={options}
+                      />
+                    </details>
                   )}
                 </fieldset>
                 <div className="save-bar">
@@ -762,9 +807,13 @@ export function ContentEditor() {
                       </button>
                     )}
                   <small>
-                    {kind === 'post'
-                      ? 'Retira una entrada visible antes de eliminarla.'
-                      : 'Las páginas publicadas se pueden retirar.'}
+                    {dirty
+                      ? 'Guarda el borrador para habilitar la publicación.'
+                      : !snapshot?.draftRev
+                        ? 'Publicar cambios se habilita cuando hay un borrador guardado.'
+                        : snapshot.permissions?.designDraft && !snapshot.permissions.manageDesign
+                          ? 'Este borrador requiere revisión de Super Admin.'
+                          : 'Publicar cambios solicita la actualización de la web.'}
                   </small>
                 </div>
                 <ActionFeedback
@@ -779,10 +828,30 @@ export function ContentEditor() {
                     restaurantId={ctx.restaurant.id}
                     documentId={id}
                     publishing={publicationPending}
+                    operationId={trackedPublication}
                     refresh={publicationRefresh}
                   />
                 )}
               </form>
+              {snapshot && id !== 'new' && ctx.restaurant && (
+                <TranslationEditor
+                  key={ctx.restaurant.id + ':' + snapshot.id}
+                  restaurantId={ctx.restaurant.id}
+                  kind={kind}
+                  documentId={snapshot.id}
+                  disabled={dirty || busy}
+                  sourceRevision={snapshot.draftRev ?? snapshot.publishedRev}
+                  refreshed={async () => {
+                    const next = await contentApi.document({
+                      restaurantId: ctx.restaurant!.id,
+                      action: 'get',
+                      kind,
+                      id: snapshot.id,
+                    });
+                    if (mounted.current) setSnapshot(next);
+                  }}
+                />
+              )}
             </EditorialIssues.Provider>
           )}
         </>

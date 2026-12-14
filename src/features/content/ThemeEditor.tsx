@@ -47,7 +47,7 @@ export function ThemeEditor({
     if (
       Object.keys(data).some((k) => managedVisualKeys.includes(k) && k !== 'preset') &&
       !window.confirm(
-        'Aplicar otro preset sustituye los ajustes visuales personalizados. Los contenidos y las imágenes se conservarán. ¿Continuar?',
+        'Aplicar otro diseño base sustituye los ajustes visuales personalizados. Los contenidos y las imágenes se conservarán. ¿Continuar?',
       )
     )
       return;
@@ -61,7 +61,7 @@ export function ThemeEditor({
     <fieldset className="theme-editor">
       <legend>Identidad visual</legend>
       <label>
-        Preset visual
+        Diseño base
         <select
           value={typeof data.preset === 'string' ? data.preset : ''}
           onChange={(e) => preset(e.target.value)}
@@ -102,8 +102,8 @@ export function ThemeEditor({
         </div>
       ) : (
         <p>
-          Sin preset se mantienen los valores actuales de la web. Los campos vacíos heredan su
-          configuración.
+          Sin un diseño base se mantienen los valores actuales de la web. Los campos vacíos heredan
+          su configuración.
         </p>
       )}
       {invalid && (

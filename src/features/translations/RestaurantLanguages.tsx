@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { editorialRoutes } from '../../app/navigation';
 import { z } from 'zod';
 import {
   additionalLanguages,
@@ -36,7 +38,7 @@ const languageRow = z.object({
 });
 export const languageRows = z.array(languageRow);
 type LocaleRow = z.infer<typeof languageRow>;
-export function RestaurantLanguages({ id }: { id: string }) {
+export function RestaurantLanguages({ id, readOnly = false }: { id: string; readOnly?: boolean }) {
   const [usageRevision, setUsageRevision] = useState(0);
   const [rows, setRows] = useState<LocaleRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -98,56 +100,76 @@ export function RestaurantLanguages({ id }: { id: string }) {
       {loading && <StatusBanner tone="progress" title="Consultando idiomas…" busy />}
       {!loading && (
         <ul className="admin-modules">
-          {additionalLanguages.map((language) => {
-            const row = rows.find((value) => value.language === language);
-            const state = row?.state ?? 'disabled';
-            const resumable =
-              !row?.deploying &&
-              ['preparing', 'translating', 'publishing', 'error'].includes(state);
-            return (
-              <li key={language}>
-                <strong>{languages[language]}</strong>{' '}
-                <span className="admin-badge">{labels[state]}</span>
-                <div className="button-row">
-                  {resumable && (
-                    <button
-                      type="button"
-                      disabled={!!operation}
-                      onClick={() => void configure(language, !!row?.enabled)}
-                    >
-                      Reanudar {languages[language]}
-                    </button>
+          {additionalLanguages
+            .filter(
+              (language) =>
+                !readOnly || rows.some((row) => row.language === language && row.enabled),
+            )
+            .map((language) => {
+              const row = rows.find((value) => value.language === language);
+              const state = row?.state ?? 'disabled';
+              const resumable =
+                !row?.deploying &&
+                ['preparing', 'translating', 'publishing', 'error'].includes(state);
+              return (
+                <li key={language}>
+                  <strong>{languages[language]}</strong>{' '}
+                  <span className="admin-badge">{labels[state]}</span>
+                  {!readOnly && (
+                    <div className="button-row">
+                      {resumable && (
+                        <button
+                          type="button"
+                          disabled={!!operation}
+                          onClick={() => void configure(language, !!row?.enabled)}
+                        >
+                          Reanudar {languages[language]}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={!!operation}
+                        onClick={() => void configure(language, !row?.enabled)}
+                      >
+                        {row?.enabled ? 'Deshabilitar' : 'Habilitar'} {languages[language]}
+                      </button>
+                    </div>
                   )}
-                  <button
-                    type="button"
-                    disabled={!!operation}
-                    onClick={() => void configure(language, !row?.enabled)}
-                  >
-                    {row?.enabled ? 'Deshabilitar' : 'Habilitar'} {languages[language]}
-                  </button>
-                </div>
-                {operationError?.language === language && (
-                  <StatusBanner tone="error" title={operationError.message} />
-                )}
-                {operation?.language === language && (
-                  <StatusBanner
-                    tone="progress"
-                    busy
-                    title={operation.enabled ? 'Preparando el idioma' : 'Deshabilitando el idioma'}
-                    description={
-                      operation.enabled
-                        ? 'Se reutilizarán las traducciones guardadas. La web se publicará automáticamente.'
-                        : 'La web se publicará automáticamente. Las traducciones seguirán guardadas.'
-                    }
-                  />
-                )}
-                {operation?.language !== language && row && <LanguageStatus row={row} />}
-              </li>
-            );
-          })}
+                  {operationError?.language === language && (
+                    <StatusBanner tone="error" title={operationError.message} />
+                  )}
+                  {operation?.language === language && (
+                    <StatusBanner
+                      tone="progress"
+                      busy
+                      title={
+                        operation.enabled ? 'Preparando el idioma' : 'Deshabilitando el idioma'
+                      }
+                      description={
+                        operation.enabled
+                          ? 'Se reutilizarán las traducciones guardadas. La web se publicará automáticamente.'
+                          : 'La web se publicará automáticamente. Las traducciones seguirán guardadas.'
+                      }
+                    />
+                  )}
+                  {!readOnly && operation?.language !== language && row && (
+                    <LanguageStatus row={row} />
+                  )}
+                </li>
+              );
+            })}
         </ul>
       )}
-      <TranslationUsage key={id} id={id} revision={usageRevision} />
+      {readOnly ? (
+        <>
+          {!loading && !error && !rows.some((row) => row.enabled) && (
+            <p>Tu web solo utiliza el idioma principal.</p>
+          )}
+          <Link to={editorialRoutes.pages}>Abrir páginas y sus traducciones</Link>
+        </>
+      ) : (
+        <TranslationUsage key={id} id={id} revision={usageRevision} />
+      )}
     </section>
   );
 }

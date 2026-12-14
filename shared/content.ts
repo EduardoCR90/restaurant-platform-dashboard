@@ -645,6 +645,9 @@ export type ContentItem = {
   draft: boolean;
   published: boolean;
   withdrawn?: boolean;
+  price?: number;
+  categoryId?: string;
+  available?: boolean;
 };
 
 export const snapshotSchema = z.object({
@@ -665,6 +668,9 @@ export const contentItemSchema = z.object({
   title: z.string(),
   draft: z.boolean(),
   published: z.boolean(),
+  price: z.number().optional(),
+  categoryId: documentId.optional(),
+  available: z.boolean().optional(),
   withdrawn: z.boolean().default(false),
 });
 export const discardResultSchema = z.object({

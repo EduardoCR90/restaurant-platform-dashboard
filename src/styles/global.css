@@ -1488,3 +1488,96 @@ select {
   padding: 0.35rem 0.2rem;
   overflow-wrap: anywhere;
 }
+
+.nav-group-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: stretch;
+}
+.nav-group-heading button {
+  min-height: 44px;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  border-color: transparent;
+}
+.nav-sublinks {
+  margin-inline-start: 1rem;
+  padding-inline-start: 0.65rem;
+  border-inline-start: 1px solid currentColor;
+}
+.nav-sublinks a {
+  font-size: 0.875rem;
+}
+.mobile-dialog nav a {
+  min-height: 44px;
+}
+.list-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: end;
+  gap: 1rem;
+  margin-block: 1rem;
+}
+.list-filters .search {
+  margin: 0;
+}
+.editor-group {
+  min-inline-size: 0;
+  margin-block: 1rem;
+  scroll-margin-top: 6rem;
+}
+details.editor-group {
+  border-block-start: 1px solid var(--line);
+  padding-block: 0.8rem;
+}
+.editor-group summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 2rem;
+}
+.editor-group-body {
+  padding-top: 0.5rem;
+}
+.allergen-options {
+  display: grid;
+  gap: 0.5rem 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+.image-input {
+  font-size: 0.8125rem;
+}
+.image-input input {
+  display: none;
+}
+.analytics-date-range {
+  font-size: 0.875rem;
+}
+@media (min-width: 721px) and (max-width: 1024px) {
+  .sidebar {
+    display: none;
+  }
+  .workspace-body {
+    margin-left: 0;
+  }
+  .mobile-menu {
+    display: inline-flex;
+    min-height: 44px;
+  }
+}
+.nav-group-heading[data-active='true'] > a {
+  font-weight: 700;
+}
+
+.mobile-dialog a[aria-current='page'] {
+  text-decoration: underline;
+  font-weight: 700;
+}
+.mobile-dialog button:hover,
+.sidebar .nav-group-heading button:hover {
+  background: #294247;
+  color: #fff;
+}
+.list-filters > div > label {
+  margin-bottom: 0.5rem;
+}
