@@ -1,29 +1,40 @@
 import { WebsiteVersions } from './WebsiteVersions';
 import { CanaryShowcaseImport } from './CanaryShowcaseImport';
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useRestaurant } from '../restaurants/RestaurantProvider';
 import { useAuth } from '../auth/AuthProvider';
-import { updateName, updateProfile, supabase } from '../../services/platform';
+import { updateName, updateProfile, supabase, type Restaurant } from '../../services/platform';
 import { Feedback } from '../../components/Feedback';
 export { AdminPage } from './AdminPage';
 export function SettingsPage() {
   const ctx = useRestaurant();
-  const [name, setName] = useState(ctx.restaurant?.name || '');
+  const [params] = useSearchParams();
+  if (!ctx.data?.admin) return <p>Esta configuración requiere Super Admin.</p>;
+  const target = params.get('restaurante') ?? ctx.restaurant?.id;
+  const restaurant = ctx.data.restaurants.find((item) => item.id === target);
+  return <TechnicalSettings key={restaurant?.id} restaurant={restaurant} reload={ctx.reload} />;
+}
+function TechnicalSettings({
+  restaurant,
+  reload,
+}: {
+  restaurant: Restaurant | undefined;
+  reload: () => Promise<void>;
+}) {
+  const [name, setName] = useState(restaurant?.name || '');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const allowed =
-    ctx.restaurant?.status === 'active' &&
-    (ctx.data?.admin || ctx.role === 'restaurant_owner' || ctx.role === 'restaurant_manager');
+  const allowed = restaurant?.status === 'active';
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!ctx.restaurant) return;
+    if (!restaurant) return;
     setBusy(true);
     setError('');
     try {
-      await updateName(ctx.restaurant.id, name);
-      await ctx.reload();
+      await updateName(restaurant.id, name);
+      await reload();
       setMessage('Nombre actualizado.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo guardar');
@@ -33,16 +44,16 @@ export function SettingsPage() {
   }
   return (
     <>
-      <p className="eyebrow">Los detalles de tu negocio</p>
+      <p className="eyebrow">Administración de plataforma</p>
       <h1>Configuración</h1>
-      {ctx.restaurant ? (
+      {restaurant ? (
         <>
           <p className="lede">
-            Datos de la plataforma para {ctx.restaurant.name}. La identidad pública se edita en
+            Datos de la plataforma para {restaurant.name}. La identidad pública se edita en
             contenido.
           </p>
-          <WebsiteVersions key={ctx.restaurant.id} />
-          {ctx.data?.admin && ctx.restaurant.slug === 'canaryburger' && <CanaryShowcaseImport />}
+          <WebsiteVersions target={restaurant.id} />
+          {restaurant.slug === 'canaryburger' && <CanaryShowcaseImport />}
           <form className="narrow-form" onSubmit={submit}>
             <label>
               Nombre en plataforma
@@ -55,7 +66,7 @@ export function SettingsPage() {
               />
             </label>
             <p>
-              Identificador: {ctx.restaurant.slug} · Estado: {ctx.restaurant.status}
+              Identificador: {restaurant.slug} · Estado: {restaurant.status}
             </p>
             <Feedback
               error={error}
@@ -66,11 +77,6 @@ export function SettingsPage() {
               Guardar nombre
             </button>
           </form>
-          {ctx.contentAllowed && (
-            <Link className="text-link" to="/content/settings/restaurant-settings">
-              Editar información pública y horarios ↗
-            </Link>
-          )}
         </>
       ) : (
         <p>No tienes restaurante asignado.</p>

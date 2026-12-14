@@ -1340,3 +1340,37 @@ it('guarda y recupera contenido incompleto y solo publica los bloques visibles c
     ),
   ).toThrow();
 });
+
+it('devuelve los datos de carta de la revisión en edición sin confundir el estado publicado', async () => {
+  const f = fakeStore();
+  f.docs.set('dish-test', {
+    _id: 'dish-test',
+    _type: 'dish',
+    _rev: 'pub',
+    name: 'Plato',
+    price: 14,
+    category: { _ref: 'cat' },
+    available: true,
+  });
+  f.docs.set('drafts.dish-test', {
+    _id: 'drafts.dish-test',
+    _type: 'dish',
+    _rev: 'draft',
+    name: 'Plato en edición',
+    price: 16,
+    category: { _ref: 'cat' },
+    available: false,
+  });
+  expect(await executeContent({ restaurantId, action: 'list', kind: 'dish' }, f.deps)).toEqual([
+    {
+      id: 'dish-test',
+      title: 'Plato en edición',
+      published: true,
+      draft: true,
+      withdrawn: false,
+      price: 16,
+      categoryId: 'cat',
+      available: false,
+    },
+  ]);
+});

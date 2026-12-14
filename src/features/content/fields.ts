@@ -26,6 +26,8 @@ export type Field = {
   target?: 'category' | 'dish';
   required?: boolean;
   resettable?: boolean;
+  placeholder?: string;
+  itemLabel?: string;
 };
 const title: Field = { name: 'title', label: 'Título', type: 'textarea', required: true };
 const picture: Field = { name: 'image', label: 'Imagen', type: 'image' };
@@ -52,7 +54,7 @@ export const kindLabels: Record<Kind, string> = {
   post: 'Blog',
   category: 'Categorías',
   dish: 'Platos',
-  settings: 'Configuración editorial',
+  settings: 'Datos y horarios',
   story: 'Historia',
   gallery: 'Galería',
   legal: 'Legal y privacidad',
@@ -65,7 +67,12 @@ export const fields: Record<Kind, Field[]> = {
       label: 'Ruta',
       type: 'object',
       fields: [
-        { name: 'current', label: 'Slug (minúsculas y guiones)', type: 'text', required: true },
+        {
+          name: 'current',
+          label: 'Identificador de la URL (minúsculas y guiones)',
+          type: 'text',
+          required: true,
+        },
       ],
     },
     { name: 'eyebrow', label: 'Antetítulo', type: 'text' },
@@ -75,6 +82,7 @@ export const fields: Record<Kind, Field[]> = {
       label: 'Visibilidad pública',
       type: 'select',
       options: ['published', 'hidden'],
+      optionLabels: { published: 'Visible', hidden: 'Oculta' },
     },
     { name: 'showInNavigation', label: 'Mostrar en navegación', type: 'boolean' },
     { name: 'navigationLabel', label: 'Nombre en navegación', type: 'text' },
@@ -91,7 +99,12 @@ export const fields: Record<Kind, Field[]> = {
       label: 'Ruta de la entrada',
       type: 'object',
       fields: [
-        { name: 'current', label: 'Slug (minúsculas y guiones)', type: 'text', required: true },
+        {
+          name: 'current',
+          label: 'Identificador de la URL (minúsculas y guiones)',
+          type: 'text',
+          required: true,
+        },
       ],
     },
     { ...picture, required: true },
@@ -128,7 +141,7 @@ export const fields: Record<Kind, Field[]> = {
       target: 'category',
       required: true,
     },
-    { name: 'allergens', label: 'Alérgenos (uno por línea)', type: 'strings' },
+    { name: 'allergens', label: 'Detalle adicional de alérgenos (uno por línea)', type: 'strings' },
     { name: 'tags', label: 'Etiquetas (una por línea)', type: 'strings' },
     picture,
     order,
@@ -155,9 +168,22 @@ export const fields: Record<Kind, Field[]> = {
       label: 'Horarios',
       type: 'array',
       initial: { _type: 'openingHours', days: '', time: '' },
+      itemLabel: 'horario',
       fields: [
-        { name: 'days', label: 'Días', type: 'text', required: true },
-        { name: 'time', label: 'Horario', type: 'text', required: true },
+        {
+          name: 'days',
+          label: 'Días',
+          type: 'text',
+          required: true,
+          placeholder: 'Lunes a viernes',
+        },
+        {
+          name: 'time',
+          label: 'Horario',
+          type: 'text',
+          required: true,
+          placeholder: '12:00–23:00',
+        },
       ],
     },
     { name: 'logo', label: 'Logo', type: 'image' },
@@ -177,9 +203,10 @@ export const fields: Record<Kind, Field[]> = {
     { name: 'cookies', label: 'Política de cookies', type: 'textarea' },
     {
       name: 'services',
-      label: 'Inventario de servicios de terceros',
+      label: 'Servicios de terceros',
       type: 'array',
       initial: { provider: '', purpose: '' },
+      itemLabel: 'herramienta',
       fields: [
         { name: 'provider', label: 'Proveedor', type: 'text', required: true },
         { name: 'purpose', label: 'Finalidad', type: 'text', required: true },
@@ -208,6 +235,7 @@ export const fields: Record<Kind, Field[]> = {
       label: 'Fotografías',
       type: 'array',
       initial: { _type: 'editorialImage', alt: '' },
+      itemLabel: 'foto',
       fields: [{ name: 'self', label: 'Imagen', type: 'image', required: true }],
     },
   ],
@@ -228,6 +256,7 @@ export const blockFields: Record<Block['_type'], Field[]> = {
       label: 'Posición de la imagen',
       type: 'select',
       options: ['left', 'right'],
+      optionLabels: { left: 'Izquierda', right: 'Derecha' },
     },
     cta,
   ],
@@ -239,6 +268,7 @@ export const blockFields: Record<Block['_type'], Field[]> = {
       required: true,
       type: 'array',
       initial: { _type: 'editorialImage', alt: '' },
+      itemLabel: 'foto',
       fields: [{ name: 'self', label: 'Imagen', type: 'image', required: true }],
     },
   ],

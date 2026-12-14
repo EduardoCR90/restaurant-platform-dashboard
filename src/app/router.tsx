@@ -17,7 +17,9 @@ import { AuthPage } from '../features/auth/AuthPages';
 import { RestaurantProvider, useRestaurant } from '../features/restaurants/RestaurantProvider';
 import { Layout } from './Layout';
 import { HomePage } from '../features/restaurants/HomePage';
-import { ModulesPage } from '../features/modules/ModulesPage';
+import { editorialRoutes } from './navigation';
+import { RestaurantLanguages } from '../features/translations/RestaurantLanguages';
+import { singletonIds, kindSchema } from '../../shared/content';
 const ContentList = lazy(() =>
   import('../features/content/ContentPages').then((m) => ({ default: m.ContentList })),
 );
@@ -51,10 +53,10 @@ function Workspace() {
 function RouteFocus() {
   const location = useLocation();
   useEffect(() => {
-    document.title = 'Restaurant Platform · Espacio privado';
+    document.title = 'CodeCanario · Espacio privado';
     document.querySelector<HTMLElement>('#main')?.focus();
-    window.scrollTo(0, 0);
-  }, [location.pathname]);
+    if (!location.hash) window.scrollTo(0, 0);
+  }, [location.pathname, location.hash]);
   return null;
 }
 function RootFrame() {
@@ -75,7 +77,25 @@ function EditorRoute() {
 function ListRoute() {
   const { kind } = useParams();
   const { restaurant } = useRestaurant();
+  const parsed = kindSchema.safeParse(kind);
+  const singleton = parsed.success ? singletonIds[parsed.data] : undefined;
+  if (singleton) return <Navigate to={`/content/${kind}/${singleton}`} replace />;
   return <ContentList key={`${restaurant?.id}/${kind}`} />;
+}
+function LanguagesRoute() {
+  const { restaurant, websiteLanguagesAllowed, contentAllowed } = useRestaurant();
+  if (!restaurant || !websiteLanguagesAllowed || !contentAllowed)
+    return <Navigate to="/" replace />;
+  return (
+    <>
+      <h1>Idiomas</h1>
+      <p className="lede">
+        Consulta qué idiomas están disponibles. Puedes revisar cada traducción desde el contenido
+        original.
+      </p>
+      <RestaurantLanguages key={restaurant.id} id={restaurant.id} readOnly />
+    </>
+  );
 }
 function appRoutes() {
   return createRoutesFromElements(
@@ -86,6 +106,9 @@ function appRoutes() {
       <Route element={<Protected />}>
         <Route element={<Workspace />}>
           <Route path="administration/users" element={<UserDirectory />} />
+          <Route path="administration/modules" element={<AdminPage area="modules" />} />
+          <Route path="administration/removals" element={<AdminPage area="removals" />} />
+          <Route path="administration/settings" element={<SettingsPage />} />
           <Route index element={<HomePage />} />
           <Route path="documentacion-componentes" element={<ComponentDocumentation />} />
           <Route
@@ -104,8 +127,9 @@ function appRoutes() {
               </Suspense>
             }
           />
-          <Route path="modules" element={<ModulesPage />} />
-          <Route path="settings" element={<SettingsPage />} />
+          <Route path="modules" element={<Navigate to="/" replace />} />
+          <Route path="settings" element={<Navigate to={editorialRoutes.settings} replace />} />
+          <Route path="settings/languages" element={<LanguagesRoute />} />
           <Route path="profile" element={<ProfilePage />} />
           <Route path="administration" element={<AdminPage />} />
           <Route

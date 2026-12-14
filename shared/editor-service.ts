@@ -382,7 +382,7 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
   if (req.action === 'upload') return store.upload(validateUpload(req.data, req.mime), req.mime);
   if (req.action === 'list') {
     const docs = await store.query<SanityDocument[]>(
-      '*[_type == $kind && !(_id in path("versions.**"))] | order(publishedAt desc, _id asc)[0...1001]{_id,_type,_rev,title,name,visible,status,slug}',
+      '*[_type == $kind && !(_id in path("versions.**"))] | order(publishedAt desc, _id asc)[0...1001]{_id,_type,_rev,title,name,visible,status,slug,price,category,available}',
       { kind: req.kind },
     );
     if (docs.length > 1000)
@@ -395,7 +395,27 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
       const id = doc._id.replace(/^drafts\./, '');
       const previous = result.get(id);
       const isDraft = doc._id.startsWith('drafts.');
+      const categoryId = (doc.category as { _ref?: unknown } | undefined)?._ref;
+      const metadata =
+        req.kind !== 'dish'
+          ? {}
+          : previous?.draft && !isDraft
+            ? {
+                price: previous.price,
+                categoryId: previous.categoryId,
+                available: previous.available,
+              }
+            : {
+                ...(typeof doc.price === 'number' && Number.isFinite(doc.price)
+                  ? { price: doc.price }
+                  : {}),
+                ...(typeof categoryId === 'string' && documentId.safeParse(categoryId).success
+                  ? { categoryId }
+                  : {}),
+                ...(typeof doc.available === 'boolean' ? { available: doc.available } : {}),
+              };
       result.set(id, {
+        ...metadata,
         id,
         title: String(
           (isDraft ? doc.title || doc.name : previous?.title) || doc.title || doc.name || id,

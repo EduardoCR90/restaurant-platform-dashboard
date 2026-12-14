@@ -17,11 +17,13 @@ const tones: Record<Publication['state'], StatusTone> = {
 export function PublicationStatus({
   restaurantId,
   documentId,
+  operationId,
   publishing = false,
   refresh = 0,
 }: {
   restaurantId: string;
   documentId?: string;
+  operationId?: string;
   publishing?: boolean;
   refresh?: number;
 }) {
@@ -41,7 +43,10 @@ export function PublicationStatus({
       clearTimeout(timer);
       inFlight = true;
       try {
-        const result = await listPublications(restaurantId, documentId);
+        const reports = await listPublications(restaurantId, documentId);
+        const result = operationId
+          ? reports.filter((report) => report.id === operationId)
+          : reports;
         if (!active) return;
         setItems(result);
         setError(false);
@@ -76,7 +81,7 @@ export function PublicationStatus({
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [restaurantId, documentId, refresh, publishing, retry]);
+  }, [restaurantId, documentId, operationId, refresh, publishing, retry]);
   return (
     <section aria-label="Actualización de la web" className="publication-status">
       <h2>Actualización de la web</h2>
@@ -90,13 +95,15 @@ export function PublicationStatus({
           description="Puedes seguir editando."
         />
       )}
-      {(error || items.some((item) => item.state === 'deployment_error')) && (
+      {(error ||
+        (operationId && !items.length && !publishing && !checking) ||
+        items.some((item) => item.state === 'deployment_error')) && (
         <button type="button" onClick={() => setRetry((previous) => previous + 1)}>
           Consultar de nuevo
         </button>
       )}
       <div aria-live="polite" aria-atomic="true">
-        {items.slice(0, documentId ? 1 : 3).map((item) => (
+        {(!publishing ? items.slice(0, documentId ? 1 : 3) : []).map((item) => (
           <StatusBanner
             key={item.id}
             tone={tones[item.state]}
@@ -125,8 +132,9 @@ export function PublicationStatus({
         )}
         {!items.length && !error && !publishing && !checking && (
           <p className="muted">
-            Aquí aparecerá el estado de las próximas publicaciones. Guardar un borrador no actualiza
-            la web.
+            {operationId
+              ? 'Aún no se ha confirmado el estado de este cambio. Consulta de nuevo antes de volver a publicar.'
+              : 'Aquí aparecerá el estado de las próximas publicaciones.'}
           </p>
         )}
       </div>

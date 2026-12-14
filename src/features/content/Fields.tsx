@@ -59,7 +59,15 @@ export function FormFields({
     </>
   );
 }
-function ImageField({ value, onChange }: { value: unknown; onChange: (value: unknown) => void }) {
+function ImageField({
+  value,
+  onChange,
+  removable,
+}: {
+  value: unknown;
+  onChange: (value: unknown) => void;
+  removable: boolean;
+}) {
   const guard = useUnsavedChanges();
   const mounted = useRef(true);
   useEffect(() => {
@@ -71,6 +79,7 @@ function ImageField({ value, onChange }: { value: unknown; onChange: (value: unk
   const ctx = useRestaurant();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
   const data = asRecord(value);
   const ref = asRecord(data.asset)._ref;
   const integration = ctx.data?.integrations.find((i) => i.restaurant_id === ctx.restaurant?.id);
@@ -104,15 +113,22 @@ function ImageField({ value, onChange }: { value: unknown; onChange: (value: unk
   return (
     <div className="image-field">
       {src && <img src={src} alt={typeof data.alt === 'string' ? data.alt : ''} />}
-      <label>
+      <button type="button" disabled={busy} onClick={() => fileInput.current?.click()}>
+        {ref ? 'Cambiar foto' : 'Añadir foto'}
+      </button>
+      <label className="image-input">
         Archivo JPEG, PNG o WebP · máximo 8 MiB
         <input
+          ref={fileInput}
           type="file"
+          tabIndex={-1}
+          aria-hidden="true"
           accept="image/jpeg,image/png,image/webp"
           disabled={busy}
           onChange={(e) => {
             const file = e.target.files?.[0];
             if (file) void upload(file);
+            e.currentTarget.value = '';
           }}
         />
       </label>
@@ -121,13 +137,19 @@ function ImageField({ value, onChange }: { value: unknown; onChange: (value: unk
           <label>
             Texto alternativo
             <input
+              placeholder="Ejemplo: hamburguesa con queso y cebolla caramelizada"
               value={String(data.alt || '')}
               onChange={(e) => onChange({ ...data, alt: e.target.value })}
             />
           </label>
-          <button type="button" onClick={() => onChange(null)}>
-            Quitar de este documento
-          </button>
+          {removable && (
+            <>
+              <button type="button" onClick={() => onChange(null)}>
+                Quitar foto
+              </button>
+              <small>Quita la foto de este documento. El archivo compartido se conserva.</small>
+            </>
+          )}
         </>
       )}
       {busy && <StatusBanner tone="progress" title="Subiendo imagen…" busy />}
@@ -398,7 +420,7 @@ function FieldInput({
     return (
       <fieldset>
         <legend>{field.label}</legend>
-        <ImageField value={value} onChange={onChange} />
+        <ImageField value={value} onChange={onChange} removable={field.name !== 'self'} />
       </fieldset>
     );
   if (field.type === 'link')
@@ -472,7 +494,12 @@ function FieldInput({
                 Bajar {i + 1}
               </button>
               <button type="button" onClick={() => onChange(items.filter((_, n) => n !== i))}>
-                Quitar {i + 1}
+                {field.itemLabel
+                  ? `Quitar ${field.itemLabel} ${i + 1}`.replace(
+                      'Quitar horario',
+                      'Eliminar horario',
+                    )
+                  : `Quitar ${i + 1}`}
               </button>
             </div>
             <FormFields
@@ -488,7 +515,7 @@ function FieldInput({
           type="button"
           onClick={() => onChange([...items, { ...field.initial, _key: crypto.randomUUID() }])}
         >
-          Añadir elemento
+          Añadir {field.itemLabel ?? 'elemento'}
         </button>
       </fieldset>
     );
@@ -567,7 +594,7 @@ function FieldInput({
           }
         >
           <option value="" disabled={!field.allowInherit}>
-            {field.allowInherit ? 'Heredar del preset' : 'Selecciona'}
+            {field.allowInherit ? 'Heredar del diseño base' : 'Selecciona'}
           </option>
           {field.options?.map((option) => (
             <option key={option} value={option}>
@@ -601,6 +628,7 @@ function FieldInput({
         <input
           id={id}
           aria-required={field.required || undefined}
+          placeholder={field.placeholder}
           type={field.type === 'number' ? 'number' : 'text'}
           min={field.type === 'number' ? 0 : undefined}
           step={field.name === 'price' ? '0.01' : field.type === 'number' ? '1' : undefined}
@@ -608,7 +636,9 @@ function FieldInput({
           onChange={(e) =>
             onChange(
               field.type === 'number'
-                ? Number(e.target.value)
+                ? e.target.value === ''
+                  ? undefined
+                  : e.target.valueAsNumber
                 : !field.required && e.target.value === ''
                   ? undefined
                   : e.target.value,

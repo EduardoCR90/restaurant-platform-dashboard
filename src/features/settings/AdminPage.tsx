@@ -239,7 +239,11 @@ function ModuleList({
   );
 }
 
-export function AdminPage() {
+export function AdminPage({
+  area = 'restaurants',
+}: {
+  area?: 'restaurants' | 'modules' | 'removals';
+}) {
   const ctx = useRestaurant();
   const admin = ctx.data?.admin === true;
   const [selection, setSelection] = useState<string>();
@@ -285,6 +289,13 @@ export function AdminPage() {
     };
   }, [admin, jobs, runningRemoval]);
   if (!admin || !ctx.data) return <StatusBanner tone="error" title="Requiere Super Admin." />;
+  if (area === 'removals')
+    return (
+      <section>
+        <h1>Historial de eliminaciones</h1>
+        <RestaurantRemovalHistory revision={historyVersion} />
+      </section>
+    );
   const selectedIsAvailable =
     selection === '' ||
     ctx.data.restaurants.some((item) => item.id === selection) ||
@@ -322,7 +333,7 @@ export function AdminPage() {
   }
   return (
     <div className="admin-page">
-      <h1>Administración</h1>
+      <h1>{area === 'modules' ? 'Gestión de módulos' : 'Restaurantes'}</h1>
       <div className="admin-selection">
         <label htmlFor="admin-restaurant">Restaurante</label>
         <select
@@ -358,229 +369,225 @@ export function AdminPage() {
         )}
         <Feedback error={jobsError} message={closureNotice} />
       </div>
-      <Section
-        title="Altas de restaurantes"
-        icon="＋"
-        description="Crea un restaurante y sigue su aprovisionamiento."
-        attention={provisioningAttention}
-      >
-        <RestaurantProvisioningPanel onJobs={setProvisioningJobs} />
-        <AdminForm
-          operation="restaurant"
-          title="Crear solo la ficha interna"
-          action="Crear ficha"
-          reload={ctx.reload}
-          fields={[
-            { name: 'name', label: 'Nombre' },
-            { name: 'slug', label: 'Identificador para la URL' },
-            { name: 'status', label: 'Estado inicial', options: statuses },
-          ]}
-        />
-      </Section>
-      {restaurant && (
+      {area === 'modules' ? (
+        <section>
+          {restaurant && !job && !verifying && !jobsError ? (
+            <>
+              <h2>{restaurant.name}</h2>
+              <ModuleList key={target} id={target} data={ctx.data} reload={ctx.reload} />
+              <RestaurantLanguages key={'languages:' + target} id={target} />
+            </>
+          ) : (
+            !verifying && <p>Selecciona un restaurante disponible para configurar sus módulos.</p>
+          )}
+        </section>
+      ) : (
         <>
           <Section
-            title="Configuración del restaurante"
-            icon="◎"
-            description="Abre su configuración y gestiona las asignaciones de usuarios."
+            title="Altas de restaurantes"
+            icon="＋"
+            description="Crea un restaurante y sigue su aprovisionamiento."
+            attention={provisioningAttention}
           >
-            {!job && !verifying && !jobsError ? (
-              <>
-                <p>
-                  <Link to="/settings" onClick={() => ctx.select(target)}>
-                    Abrir configuración de {restaurant.name} ↗
-                  </Link>
-                </p>
-                <p>
-                  <Link to="/administration/users">Gestionar usuarios e invitaciones ↗</Link>
-                </p>
-                <AdminForm
-                  key={target}
-                  operation="membership"
-                  title="Actualizar una asignación por identificador"
-                  fixed={fixed}
-                  reload={ctx.reload}
-                  fields={[
-                    { name: 'user_id', label: 'Identificador del usuario' },
-                    {
-                      name: 'role',
-                      label: 'Rol',
-                      options: roles.map((role) => [role, roleLabels[role]]),
-                    },
-                    {
-                      name: 'status',
-                      label: 'Acceso',
-                      options: [
-                        ['active', 'Activo'],
-                        ['invited', 'Invitado'],
-                        ['suspended', 'Suspendido'],
-                      ],
-                    },
-                  ]}
-                />
-              </>
-            ) : (
-              <p>
-                La configuración no está disponible mientras se verifica o ejecuta la eliminación.
-              </p>
-            )}
-          </Section>
-          <Section
-            title="Estado del restaurante"
-            icon="◉"
-            description="Controla el acceso operativo, con independencia del estado de la web."
-          >
-            <dl className="admin-inventory">
-              {Object.entries(statusHelp).map(([status, text]) => (
-                <div key={status}>
-                  <dt>{statusLabels[status as Restaurant['status']]}</dt>
-                  <dd>{text}</dd>
-                </div>
-              ))}
-            </dl>
-            {job ? (
-              <StatusBanner
-                tone="pending"
-                title="Restaurante en eliminación. Su estado no se puede cambiar."
-              />
-            ) : (
-              !verifying &&
-              !jobsError && (
-                <AdminForm
-                  key={target}
-                  operation="restaurant_status"
-                  title="Cambiar estado operativo"
-                  fixed={fixed}
-                  reload={ctx.reload}
-                  fields={[
-                    {
-                      name: 'status',
-                      label: 'Nuevo estado',
-                      options: statuses.filter(([status]) => status !== restaurant.status),
-                    },
-                  ]}
-                />
-              )
-            )}
-          </Section>
-          <Section
-            title="Gestión de módulos"
-            icon="▦"
-            description="Concede acceso y activa las funciones disponibles."
-            lazy
-          >
-            {!job && !verifying && !jobsError ? (
-              <>
-                <ModuleList key={target} id={target} data={ctx.data} reload={ctx.reload} />
-                <RestaurantLanguages key={'languages:' + target} id={target} />
-              </>
-            ) : (
-              <p>Los módulos no se pueden cambiar en este momento.</p>
-            )}
-          </Section>
-          <Section
-            title="Dominio y publicación"
-            icon="◇"
-            description="Consulta el dominio, el último despliegue y la versión de la web."
-          >
-            <WebsiteVersions
-              key={target}
-              target={target}
-              readOnly={!!job || verifying || !!jobsError}
+            <RestaurantProvisioningPanel onJobs={setProvisioningJobs} />
+            <AdminForm
+              operation="restaurant"
+              title="Crear solo la ficha interna"
+              action="Crear ficha"
+              reload={ctx.reload}
+              fields={[
+                { name: 'name', label: 'Nombre' },
+                { name: 'slug', label: 'Identificador para la URL' },
+                { name: 'status', label: 'Estado inicial', options: statuses },
+              ]}
             />
           </Section>
+          {restaurant && (
+            <>
+              <Section
+                title="Configuración del restaurante"
+                icon="◎"
+                description="Abre su configuración y gestiona las asignaciones de usuarios."
+              >
+                {!job && !verifying && !jobsError ? (
+                  <>
+                    <p>
+                      <Link
+                        to={`/administration/settings?restaurante=${encodeURIComponent(target)}`}
+                      >
+                        Abrir configuración de {restaurant.name} ↗
+                      </Link>
+                    </p>
+                    <p>
+                      <Link to="/administration/users">Gestionar usuarios e invitaciones ↗</Link>
+                    </p>
+                    <AdminForm
+                      key={target}
+                      operation="membership"
+                      title="Actualizar una asignación por identificador"
+                      fixed={fixed}
+                      reload={ctx.reload}
+                      fields={[
+                        { name: 'user_id', label: 'Identificador del usuario' },
+                        {
+                          name: 'role',
+                          label: 'Rol',
+                          options: roles.map((role) => [role, roleLabels[role]]),
+                        },
+                        {
+                          name: 'status',
+                          label: 'Acceso',
+                          options: [
+                            ['active', 'Activo'],
+                            ['invited', 'Invitado'],
+                            ['suspended', 'Suspendido'],
+                          ],
+                        },
+                      ]}
+                    />
+                  </>
+                ) : (
+                  <p>
+                    La configuración no está disponible mientras se verifica o ejecuta la
+                    eliminación.
+                  </p>
+                )}
+              </Section>
+              <Section
+                title="Estado del restaurante"
+                icon="◉"
+                description="Controla el acceso operativo, con independencia del estado de la web."
+              >
+                <dl className="admin-inventory">
+                  {Object.entries(statusHelp).map(([status, text]) => (
+                    <div key={status}>
+                      <dt>{statusLabels[status as Restaurant['status']]}</dt>
+                      <dd>{text}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {job ? (
+                  <StatusBanner
+                    tone="pending"
+                    title="Restaurante en eliminación. Su estado no se puede cambiar."
+                  />
+                ) : (
+                  !verifying &&
+                  !jobsError && (
+                    <AdminForm
+                      key={target}
+                      operation="restaurant_status"
+                      title="Cambiar estado operativo"
+                      fixed={fixed}
+                      reload={ctx.reload}
+                      fields={[
+                        {
+                          name: 'status',
+                          label: 'Nuevo estado',
+                          options: statuses.filter(([status]) => status !== restaurant.status),
+                        },
+                      ]}
+                    />
+                  )
+                )}
+              </Section>
+              <Section
+                title="Dominio y publicación"
+                icon="◇"
+                description="Consulta el dominio, el último despliegue y la versión de la web."
+              >
+                <WebsiteVersions
+                  key={target}
+                  target={target}
+                  readOnly={!!job || verifying || !!jobsError}
+                />
+              </Section>
+              <Section
+                title="Información técnica"
+                icon="⌘"
+                description="Consulta los identificadores y la integración editorial."
+              >
+                <dl className="admin-inventory">
+                  <div>
+                    <dt>Identificador del restaurante</dt>
+                    <dd>{target}</dd>
+                  </div>
+                  <div>
+                    <dt>Slug</dt>
+                    <dd>{restaurant.slug}</dd>
+                  </div>
+                  <div>
+                    <dt>Proyecto Sanity</dt>
+                    <dd>{integration?.external_project_id ?? 'Sin integración'}</dd>
+                  </div>
+                  <div>
+                    <dt>Dataset</dt>
+                    <dd>{integration?.external_dataset ?? 'Sin integración'}</dd>
+                  </div>
+                  <div>
+                    <dt>Repositorio</dt>
+                    <dd>
+                      {job?.plan.repository ??
+                        provisioning?.repository ??
+                        'Sin repositorio en el historial de altas recientes'}
+                    </dd>
+                  </div>
+                </dl>
+                {!job && !verifying && !jobsError && (
+                  <AdminForm
+                    key={target}
+                    operation="integration"
+                    title="Vincular la integración editorial"
+                    fixed={fixed}
+                    reload={ctx.reload}
+                    fields={[
+                      { name: 'project_id', label: 'Proyecto Sanity' },
+                      { name: 'dataset', label: 'Dataset' },
+                    ]}
+                  />
+                )}
+              </Section>
+            </>
+          )}
           <Section
-            title="Información técnica"
-            icon="⌘"
-            description="Consulta los identificadores y la integración editorial."
+            title="Usuarios de plataforma"
+            icon="♙"
+            description="Consulta el directorio y controla el acceso global de una cuenta."
           >
-            <dl className="admin-inventory">
-              <div>
-                <dt>Identificador del restaurante</dt>
-                <dd>{target}</dd>
-              </div>
-              <div>
-                <dt>Slug</dt>
-                <dd>{restaurant.slug}</dd>
-              </div>
-              <div>
-                <dt>Proyecto Sanity</dt>
-                <dd>{integration?.external_project_id ?? 'Sin integración'}</dd>
-              </div>
-              <div>
-                <dt>Dataset</dt>
-                <dd>{integration?.external_dataset ?? 'Sin integración'}</dd>
-              </div>
-              <div>
-                <dt>Repositorio</dt>
-                <dd>
-                  {job?.plan.repository ??
-                    provisioning?.repository ??
-                    'Sin repositorio en el historial de altas recientes'}
-                </dd>
-              </div>
-            </dl>
-            {!job && !verifying && !jobsError && (
-              <AdminForm
-                key={target}
-                operation="integration"
-                title="Vincular la integración editorial"
-                fixed={fixed}
-                reload={ctx.reload}
-                fields={[
-                  { name: 'project_id', label: 'Proyecto Sanity' },
-                  { name: 'dataset', label: 'Dataset' },
-                ]}
-              />
-            )}
+            <p>
+              <Link to="/administration/users">Abrir Usuarios e invitaciones ↗</Link>
+            </p>
+            <AdminForm
+              operation="user_status"
+              title="Cambiar el estado de una cuenta"
+              fixed={{}}
+              reload={ctx.reload}
+              fields={[
+                { name: 'user_id', label: 'Identificador del usuario' },
+                {
+                  name: 'status',
+                  label: 'Estado de la cuenta',
+                  options: [
+                    ['active', 'Activo'],
+                    ['suspended', 'Suspendido'],
+                  ],
+                },
+              ]}
+            />
           </Section>
+          {target && (
+            <Section
+              key={target}
+              title="Eliminar restaurante"
+              icon="−"
+              description="Revisa los recursos y sigue la eliminación por etapas."
+              attention={!!job && !removalClosed(job)}
+            >
+              <RestaurantRemovalPanel key={target} target={target} current={job} onJob={onJob} />
+            </Section>
+          )}
         </>
       )}
-      <Section
-        title="Usuarios de plataforma"
-        icon="♙"
-        description="Consulta el directorio y controla el acceso global de una cuenta."
-      >
-        <p>
-          <Link to="/administration/users">Abrir Usuarios e invitaciones ↗</Link>
-        </p>
-        <AdminForm
-          operation="user_status"
-          title="Cambiar el estado de una cuenta"
-          fixed={{}}
-          reload={ctx.reload}
-          fields={[
-            { name: 'user_id', label: 'Identificador del usuario' },
-            {
-              name: 'status',
-              label: 'Estado de la cuenta',
-              options: [
-                ['active', 'Activo'],
-                ['suspended', 'Suspendido'],
-              ],
-            },
-          ]}
-        />
-      </Section>
-      {target && (
-        <Section
-          key={target}
-          title="Eliminar restaurante"
-          icon="−"
-          description="Revisa los recursos y sigue la eliminación por etapas."
-          attention={!!job && !removalClosed(job)}
-        >
-          <RestaurantRemovalPanel key={target} target={target} current={job} onJob={onJob} />
-        </Section>
-      )}
-      <Section
-        title="Historial de eliminaciones"
-        icon="≡"
-        description="Consulta recursos eliminados, fechas y cierre de DNS."
-        lazy
-      >
-        <RestaurantRemovalHistory revision={historyVersion} />
-      </Section>
     </div>
   );
 }

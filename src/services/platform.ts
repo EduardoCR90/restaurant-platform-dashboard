@@ -156,16 +156,6 @@ export async function updateProfile(id: string, name: string) {
     .select('id');
   if (error || !data?.length) throw new Error('No se pudo guardar el perfil.');
 }
-export async function toggleModule(restaurantId: string, module: string, enabled: boolean) {
-  await adminOperation({
-    operation: 'module_activation',
-    payload: {
-      restaurant_id: restaurantId,
-      module_key: module,
-      enabled,
-    },
-  });
-}
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -389,4 +379,19 @@ export async function configureAnalytics(restaurantId: string, timezone?: string
   return analyticsResponse.parse(
     await invoke('analytics', { action: 'configure', restaurantId, timezone }),
   );
+}
+
+export async function loadRestaurantWeb(restaurantId: string) {
+  const { data, error } = await supabase.rpc('restaurant_web_summary', { target: restaurantId });
+  if (error) throw new Error('No se pudo consultar la web.');
+  return z
+    .object({
+      url: z.url({ protocol: /^https$/ }).refine((value) => {
+        const url = new URL(value);
+        return !url.username && !url.password;
+      }),
+      confirmedAt: z.iso.datetime({ offset: true }),
+    })
+    .nullable()
+    .parse(data);
 }

@@ -25,6 +25,7 @@ it('distingue aceptación Sanity de confirmación de la web', async () => {
   vi.mocked(listPublications).mockResolvedValue([row]);
   const view = render(<PublicationStatus restaurantId="a" documentId="dish" publishing />);
   expect(screen.getByText('Guardando publicación…')).toBeInTheDocument();
+  view.rerender(<PublicationStatus restaurantId="a" documentId="dish" refresh={1} />);
   expect(
     await screen.findByText('Publicación guardada. Web pendiente de actualización'),
   ).toBeInTheDocument();
@@ -32,7 +33,7 @@ it('distingue aceptación Sanity de confirmación de la web', async () => {
   vi.mocked(listPublications).mockResolvedValue([
     { ...row, state: 'updated', run_id: '123', run_attempt: 1 },
   ]);
-  view.rerender(<PublicationStatus restaurantId="a" documentId="dish" refresh={1} />);
+  view.rerender(<PublicationStatus restaurantId="a" documentId="dish" refresh={2} />);
   expect(await screen.findByText('Web actualizada')).toBeInTheDocument();
 });
 it('informa fallo de consulta sin inventar actualización ni bloquear edición', async () => {
@@ -81,4 +82,15 @@ it('deja de consultar al terminar y permite consultar manualmente tras un fallo'
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('ignora despliegues anteriores al consultar la operación que acaba de enviarse', async () => {
+  const operationId = '00000000-0000-4000-8000-000000000022';
+  vi.mocked(listPublications).mockResolvedValue([{ ...row, state: 'updated' }]);
+  render(<PublicationStatus restaurantId="a" documentId="dish" operationId={operationId} />);
+  expect(await screen.findByText(/Aún no se ha confirmado/)).toBeInTheDocument();
+  expect(screen.queryByText('Web actualizada')).not.toBeInTheDocument();
+  vi.mocked(listPublications).mockResolvedValue([{ ...row, id: operationId, state: 'updated' }]);
+  fireEvent.click(screen.getByRole('button', { name: 'Consultar de nuevo' }));
+  expect(await screen.findByText('Web actualizada')).toBeInTheDocument();
 });
