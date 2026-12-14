@@ -54,8 +54,10 @@ function RouteFocus() {
   const location = useLocation();
   useEffect(() => {
     document.title = 'CodeCanario · Espacio privado';
-    document.querySelector<HTMLElement>('#main')?.focus();
-    if (!location.hash) window.scrollTo(0, 0);
+    if (!location.hash) {
+      document.querySelector<HTMLElement>('#main')?.focus();
+      window.scrollTo(0, 0);
+    }
   }, [location.pathname, location.hash]);
   return null;
 }

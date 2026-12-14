@@ -10,7 +10,8 @@ import { configureAnalytics, fetchAnalytics } from '../../services/platform';
 
 const number = new Intl.NumberFormat('es-ES');
 const percent = new Intl.NumberFormat('es-ES', { style: 'percent', maximumFractionDigits: 1 });
-const date = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium' });
+const date = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeZone: 'UTC' });
+const displayIso = (value: string) => date.format(new Date(value + 'T00:00:00Z'));
 const labelMap: Record<string, string> = {
   click_whatsapp: 'WhatsApp',
   click_phone: 'Teléfono',
@@ -145,7 +146,13 @@ function Timeline({ values }: { values: Report['series'] }) {
       .join(' ');
   const display = (value: string) =>
     date.format(
-      new Date(Number(value.slice(0, 4)), Number(value.slice(4, 6)) - 1, Number(value.slice(6, 8))),
+      new Date(
+        Date.UTC(
+          Number(value.slice(0, 4)),
+          Number(value.slice(4, 6)) - 1,
+          Number(value.slice(6, 8)),
+        ),
+      ),
     );
   return (
     <section className="analytics-timeline">
@@ -156,7 +163,9 @@ function Timeline({ values }: { values: Report['series'] }) {
             <span>Visitantes</span> <span>Visitas</span>
           </p>
           <p className="analytics-date-range">
-            {display(values[0].date)} – {display(values[values.length - 1].date)}
+            {values.length === 1
+              ? `Único día con datos · ${display(values[0].date)}`
+              : `Días con datos · ${display(values[0].date)} – ${display(values[values.length - 1].date)}`}
           </p>
           <svg
             viewBox="0 0 600 170"
@@ -366,6 +375,11 @@ export function AnalyticsPanel({ id, admin }: { id: string; admin: boolean }) {
               </option>
             ))}
           </select>
+          {value?.range && (
+            <small aria-live="polite">
+              Intervalo consultado: {displayIso(value.range.start)} – {displayIso(value.range.end)}
+            </small>
+          )}
         </label>
       </div>
       {busy || !value ? (

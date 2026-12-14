@@ -42,6 +42,7 @@ export const analyticsResponse = z.object({
   setup: z.literal('measurement_protocol').optional(),
   report: analyticsReport.nullable().optional(),
   updatedAt: z.string().nullable().optional(),
+  range: z.object({ start: z.iso.date(), end: z.iso.date() }).optional(),
   stale: z.boolean().optional(),
 });
 export type AnalyticsResponse = z.infer<typeof analyticsResponse>;

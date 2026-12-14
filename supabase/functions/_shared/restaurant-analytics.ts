@@ -1,3 +1,4 @@
+import { analyticsRange } from '../../../shared/analytics-range.ts';
 import { credentialKeyring, encryptIntegrationCredential } from './integration-credentials.ts';
 import { adminSupabaseConfiguration } from './environment.ts';
 import { z } from 'zod';
@@ -303,7 +304,7 @@ export function restaurantAnalytics(db: SupabaseClient, restaurantId: string, ac
     return 'waiting';
   }
 
-  function response(c: Context, stale = false): AnalyticsResponse {
+  function response(c: Context, days: AnalyticsPeriod, stale = false): AnalyticsResponse {
     if (
       ['review', 'temporary_error'].includes(c.state) &&
       c.integration?.transport_creating &&
@@ -326,6 +327,11 @@ export function restaurantAnalytics(db: SupabaseClient, restaurantId: string, ac
           : 'empty',
       report,
       updatedAt: c.cache?.fetched_at,
+      ...(c.cache?.fetched_at && c.integration?.timezone
+        ? {
+            range: analyticsRange(days, c.integration.timezone, c.cache.fetched_at),
+          }
+        : {}),
       stale,
     };
   }
@@ -338,22 +344,23 @@ export function restaurantAnalytics(db: SupabaseClient, restaurantId: string, ac
         return { state: 'temporary_error' };
       if (evidence === 'confirmed') return { state: 'collecting' };
     }
-    if (c.state !== 'ready' || !c.integration?.property_name) return response(c);
-    if (c.fresh) return response(c);
-    if (!c.can_retry) return c.cache?.report ? response(c, true) : { state: 'temporary_error' };
+    if (c.state !== 'ready' || !c.integration?.property_name) return response(c, days);
+    if (c.fresh) return response(c, days);
+    if (!c.can_retry)
+      return c.cache?.report ? response(c, days, true) : { state: 'temporary_error' };
     const lock = z
       .uuid()
       .nullable()
       .parse(await rpc('report_lock', days));
-    if (!lock) return c.cache?.report ? response(c, true) : { state: 'collecting' };
+    if (!lock) return c.cache?.report ? response(c, days, true) : { state: 'collecting' };
     try {
       const report = await googleAnalytics(env).getReport(c.integration.property_name, days);
       await rpc('report_save', days, lock, report);
       c = contextSchema.parse(await rpc('report_context', days));
-      return response(c);
+      return response(c, days);
     } catch (error) {
       if (error instanceof HttpError && error.status === 403) throw error;
-      if (c.cache?.report) return response(c, true);
+      if (c.cache?.report) return response(c, days, true);
       return {
         state:
           error instanceof AnalyticsProviderError && [401, 403, 412].includes(error.status)

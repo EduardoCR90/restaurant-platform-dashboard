@@ -1,3 +1,7 @@
+import {
+  pageAvailabilityResponse,
+  type PageAvailabilityRequest,
+} from '../../shared/page-availability';
 import { analyticsResponse, type AnalyticsPeriod } from '../../shared/analytics';
 import { translationUsageSummary } from '../../shared/translation-usage';
 import {
@@ -394,4 +398,8 @@ export async function loadRestaurantWeb(restaurantId: string) {
     })
     .nullable()
     .parse(data);
+}
+
+export async function publicPages(request: PageAvailabilityRequest) {
+  return pageAvailabilityResponse.parse(await invoke('content', request));
 }

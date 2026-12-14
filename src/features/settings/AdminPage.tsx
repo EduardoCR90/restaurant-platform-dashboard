@@ -1,3 +1,4 @@
+import { AccessDenied } from '../../components/AccessDenied';
 import { StatusBanner } from '../../components/StatusBanner';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -288,7 +289,7 @@ export function AdminPage({
       window.clearTimeout(timeout);
     };
   }, [admin, jobs, runningRemoval]);
-  if (!admin || !ctx.data) return <StatusBanner tone="error" title="Requiere Super Admin." />;
+  if (!admin || !ctx.data) return <AccessDenied />;
   if (area === 'removals')
     return (
       <section>

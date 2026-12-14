@@ -1,3 +1,4 @@
+import { protectedPageSlugs } from './page-availability.ts';
 import { legalPublicationReady, legalRoutes, type LegalSettings } from './legal.ts';
 import { managedVisualKeys } from './visual.ts';
 import { designChanged, designBlockFields } from './editorial-permissions.ts';
@@ -264,8 +265,12 @@ function protectCorePageIdentity(published: SanityDocument | undefined, fields: 
       422,
       'Las páginas principales deben conservar su ruta; puedes editar sus textos y navegación',
     );
-  if (old === 'inicio' && fields.status === 'hidden')
-    throw new HttpError(422, 'La portada debe permanecer publicada');
+  const target = (fields.slug as { current?: string } | undefined)?.current;
+  if (
+    fields.status === 'hidden' &&
+    (protectedPageSlugs.has(old ?? '') || protectedPageSlugs.has(target ?? ''))
+  )
+    throw new HttpError(422, 'Esta página debe permanecer publicada');
 }
 async function preventLinkedPageWithdrawal(store: ContentStore, doc: SanityDocument) {
   const slug = (doc.slug as { current?: string } | undefined)?.current;

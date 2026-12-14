@@ -1,3 +1,4 @@
+import { protectedPageSlugs } from '../../../shared/page-availability';
 import type { Kind, Block } from '../../../shared/content';
 import { compositionField, editorialField, compositionSections } from './editorial-fields';
 export type Field = {
@@ -406,15 +407,17 @@ export function contentFields(
   const sections = compositionSections(slug);
   const hasBlocks = Array.isArray(document.blocks) && document.blocks.length > 0;
   return fields.page.flatMap((field) =>
-    field.name !== 'composition'
-      ? [field]
-      : hasBlocks || !sections.length
-        ? []
-        : [
-            {
-              ...field,
-              fields: field.fields?.filter((section) => sections.includes(section.name)),
-            },
-          ],
+    field.name === 'status' && typeof slug === 'string' && protectedPageSlugs.has(slug)
+      ? []
+      : field.name !== 'composition'
+        ? [field]
+        : hasBlocks || !sections.length
+          ? []
+          : [
+              {
+                ...field,
+                fields: field.fields?.filter((section) => sections.includes(section.name)),
+              },
+            ],
   );
 }

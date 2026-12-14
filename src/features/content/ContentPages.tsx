@@ -1,3 +1,4 @@
+import { PageAvailability } from './PageAvailability';
 import { TranslationEditor } from '../translations/TranslationEditor';
 import { StatusBanner } from '../../components/StatusBanner';
 import { ActionFeedback } from '../../components/ActionFeedback';
@@ -63,6 +64,7 @@ export function ContentList() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [availabilityOpen, setAvailabilityOpen] = useState(false);
   const [stateFilter, setStateFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [availabilityFilter, setAvailabilityFilter] = useState('');
@@ -230,6 +232,19 @@ export function ContentList() {
             <p className="empty-note">Aún no hay {kindLabels[kind.data].toLowerCase()}.</p>
           )}
         </div>
+      )}
+      {kind.data === 'page' && ctx.restaurant && (
+        <details
+          className="editor-group"
+          onToggle={(event) => {
+            if (event.currentTarget.open) setAvailabilityOpen(true);
+          }}
+        >
+          <summary>Páginas públicas</summary>
+          {availabilityOpen && (
+            <PageAvailability key={ctx.restaurant.id} restaurantId={ctx.restaurant.id} />
+          )}
+        </details>
       )}
       {ctx.restaurant && (
         <details className="editor-group">
@@ -822,6 +837,11 @@ export function ContentEditor() {
                   message={message}
                   draft={message === draftSaved}
                 />
+                {ctx.restaurant && id !== 'new' && message && (
+                  <p>
+                    <a href="#actualizacion-web">Consultar Actualización de la web</a>
+                  </p>
+                )}
                 {ctx.restaurant && id !== 'new' && (
                   <PublicationStatus
                     key={`${ctx.restaurant.id}:${id}`}
@@ -829,6 +849,7 @@ export function ContentEditor() {
                     documentId={id}
                     publishing={publicationPending}
                     operationId={trackedPublication}
+                    anchor="actualizacion-web"
                     refresh={publicationRefresh}
                   />
                 )}

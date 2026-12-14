@@ -527,11 +527,11 @@ test('client Admin has editorial controls but cannot change design, modules or t
   await expect(page).toHaveURL(/\/content\/settings\/restaurant-settings$/);
   await expect(page.getByText('Template y versión de la web')).toHaveCount(0);
   await page.goto('/administration/settings');
-  await expect(page.getByText('Esta configuración requiere Super Admin.')).toBeVisible();
+  await expect(page.getByText('No tienes acceso a esta sección')).toBeVisible();
   await page.goto('/administration/modules');
-  await expect(page.getByRole('alert')).toHaveText('Requiere Super Admin.');
+  await expect(page.getByRole('alert')).toHaveText('No tienes acceso a esta sección');
   await page.goto('/administration');
-  await expect(page.getByRole('alert')).toHaveText('Requiere Super Admin.');
+  await expect(page.getByRole('alert')).toHaveText('No tienes acceso a esta sección');
   await expect(page.getByRole('heading', { name: 'Crear un restaurante' })).toHaveCount(0);
 });
 
@@ -927,7 +927,7 @@ test('Super Admin revisa el alcance y confirma el identificador antes de suspend
 test('la administración no ofrece eliminación al propietario', async ({ page }) => {
   await mockedWorkspace(page);
   await page.goto('/administration');
-  await expect(page.getByText('Requiere Super Admin.')).toBeVisible();
+  await expect(page.getByText('No tienes acceso a esta sección')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Eliminar un restaurante' })).toHaveCount(0);
   await expect(page.getByText('Historial de eliminaciones', { exact: true })).toHaveCount(0);
 });
@@ -1746,4 +1746,78 @@ test('editor del plato prioriza precio y disponibilidad y conserva los dos campo
       fullPage: true,
     });
   }
+});
+
+test('Páginas públicas retira y restaura la ruta opcional con confirmación y revisión esperada', async ({
+  page,
+}) => {
+  await mockedWorkspace(page);
+  let revision: string | null = null;
+  let enabled = true;
+  let operationId: string | undefined;
+  const mutations: boolean[] = [];
+  await page.route('**/functions/v1/content', async (route) => {
+    const input = route.request().postDataJSON();
+    if (!['page_availability', 'set_page_availability'].includes(input.action))
+      return route.fallback();
+    expect(input.restaurantId).toBe(restaurantId);
+    if (input.action === 'set_page_availability') {
+      expect(input.key).toBe('route:restaurante');
+      expect(input.revision).toBe(revision);
+      operationId = input.operationId;
+      enabled = input.enabled;
+      mutations.push(enabled);
+      revision = `rev-${mutations.length}`;
+    }
+    return route.fulfill({
+      json: {
+        supported: true,
+        revision,
+        pages: [{ key: 'route:restaurante', title: 'Historia y chef', published: true, enabled }],
+        publicationId: operationId,
+      },
+    });
+  });
+  await page.route('**/functions/v1/publications', async (route) => {
+    const input = route.request().postDataJSON();
+    return route.fulfill({
+      json:
+        input.documentId === 'restaurant-page-availability' && operationId
+          ? [
+              {
+                id: operationId,
+                restaurant_id: restaurantId,
+                actor_id: userId,
+                document_id: input.documentId,
+                action: 'publish',
+                state: 'updated',
+                error_code: null,
+                created_at: '2026-12-14T12:00:00Z',
+                accepted_at: '2026-12-14T12:00:00Z',
+                completed_at: '2026-12-14T12:01:00Z',
+                run_id: '45',
+                run_attempt: 1,
+              },
+            ]
+          : [],
+    });
+  });
+  await page.goto('/content/page');
+  await page.getByText('Páginas públicas', { exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Disponibilidad de páginas públicas' });
+  await expect(panel.getByRole('button', { name: /Ocultar.*Inicio|Ocultar.*Carta/ })).toHaveCount(
+    0,
+  );
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await panel.getByRole('button', { name: 'Ocultar Historia y chef' }).click();
+  expect(mutations).toEqual([]);
+  page.once('dialog', (dialog) => dialog.accept());
+  await panel.getByRole('button', { name: 'Ocultar Historia y chef' }).click();
+  await expect(panel.getByText('Configurada para ocultarse')).toBeVisible();
+  await expect(panel.getByText('Web actualizada')).toBeVisible();
+  page.once('dialog', (dialog) => dialog.accept());
+  await panel.getByRole('button', { name: 'Mostrar Historia y chef' }).click();
+  await expect(panel.getByText('Configurada para mostrarse')).toBeVisible();
+  await expect(panel.getByText('Web actualizada')).toBeVisible();
+  expect(mutations).toEqual([false, true]);
 });
