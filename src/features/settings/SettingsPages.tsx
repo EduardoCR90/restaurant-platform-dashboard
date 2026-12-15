@@ -1,13 +1,15 @@
 import { AccessDenied } from '../../components/AccessDenied';
-import { ContentEditor } from '../content/ContentPages';
 import { WebsiteVersions } from './WebsiteVersions';
 import { CanaryShowcaseImport } from './CanaryShowcaseImport';
-import { useState, type FormEvent } from 'react';
+import { lazy, Suspense, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useRestaurant } from '../restaurants/RestaurantProvider';
 import { useAuth } from '../auth/AuthProvider';
 import { updateName, updateProfile, supabase, type Restaurant } from '../../services/platform';
-import { Feedback } from '../../components/Feedback';
+import { Feedback, Loading } from '../../components/Feedback';
+const AppearanceEditor = lazy(() =>
+  import('../content/ContentPages').then(({ ContentEditor }) => ({ default: ContentEditor })),
+);
 export { AdminPage } from './AdminPage';
 export function SettingsPage() {
   const ctx = useRestaurant();
@@ -67,9 +69,11 @@ function TechnicalSettings({
               <>
                 <p>
                   La paleta se guarda en el borrador de Datos y horarios. Para mostrarla en la web,
-                  publica con un template compatible.
+                  publica con el template v0.10.0 o posterior.
                 </p>
-                <ContentEditor key={restaurant.id} appearanceTarget={restaurant} />
+                <Suspense fallback={<Loading />}>
+                  <AppearanceEditor key={restaurant.id} appearanceTarget={restaurant} />
+                </Suspense>
               </>
             )}
           </details>
