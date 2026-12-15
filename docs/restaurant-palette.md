@@ -11,3 +11,16 @@ En una alta nueva, la Edge Function resuelve la versión estable más reciente d
 La paleta se guarda en el documento inicial de Sanity cuando la plataforma crea el contenido de ejemplo. Una base editorial existente se conserva durante el aprovisionamiento. La configuración estática sigue proporcionando el preset y los demás valores base.
 
 El dashboard y la Edge Function verifican Super Admin. La escritura reutiliza además las comprobaciones editoriales del restaurante, la integración de Sanity, el control optimista de revisiones y el flujo de publicación existentes. El catálogo, los secretos y los permisos de otros restaurantes siguen fuera de la configuración cromática.
+
+## Diseños del catálogo
+
+| Tipo de restaurante        | Diseños                    |
+| -------------------------- | -------------------------- |
+| Asiáticos                  | Kanso y Modern             |
+| Pizzerías                  | Forno y Distrito           |
+| Bares de platos combinados | Casual y Taberna           |
+| Restaurantes canarios      | Lagar, Atlántico y Elegant |
+
+El selector del alta permite revisar Inicio y Carta antes de aplicar el diseño. Las vistas son capturas del template con contenido y fotografías de ejemplo. La paleta y el contenido finales pertenecen al restaurante. Las nueve opciones utilizan el mismo editor de color.
+
+Los seis diseños nuevos requieren un template v0.11.0 o posterior. En restaurantes existentes se verifica la versión instalada antes de guardar uno de los diseños nuevos. El preset seleccionado durante un alta se registra junto con la versión estable elegida por el servidor.

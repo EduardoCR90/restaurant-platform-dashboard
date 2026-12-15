@@ -1,6 +1,6 @@
 import { legalId, legalRoutes, legalSchema } from './legal.ts';
 import { allergenCodes } from './allergens.ts';
-import { storedThemeSchema, variantOptions } from './visual.ts';
+import { storedThemeSchema, variantOptions, presetNames, type PresetName } from './visual.ts';
 import { z } from 'zod';
 import { editorialSchemas } from './editorial.ts';
 const text = z.string().trim().min(1).max(20000);
@@ -640,7 +640,7 @@ export type Snapshot = {
   };
   visualContractVersion?: 2;
   semanticPalette?: boolean;
-  provisionedPreset?: 'elegant' | 'modern' | 'casual';
+  provisionedPreset?: PresetName;
   id: string;
   kind: Kind;
   draftRev: string | null;
@@ -671,7 +671,7 @@ export const snapshotSchema = z.object({
     .optional(),
   visualContractVersion: z.literal(2).optional(),
   semanticPalette: z.boolean().optional(),
-  provisionedPreset: z.enum(['elegant', 'modern', 'casual']).optional(),
+  provisionedPreset: z.enum(presetNames).optional(),
   publicationId: z.uuid().optional(),
   id: documentId,
   kind: kindSchema,

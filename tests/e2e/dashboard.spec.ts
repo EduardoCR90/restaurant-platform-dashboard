@@ -559,7 +559,7 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   await mockedWorkspace(page, true);
   const release = {
     template_key: 'restaurant-editorial',
-    version: '0.10.0',
+    version: '0.11.0',
     source_commit: 'a'.repeat(40),
     distribution_hash: 'b'.repeat(64),
     configuration_contract: 1,
@@ -567,7 +567,7 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
     visual_contract: 2,
   };
   await page.route(`https://${project}.supabase.co/rest/v1/template_releases*`, (route) =>
-    route.fulfill({ json: [{ ...release, version: '0.9.9' }, release] }),
+    route.fulfill({ json: [{ ...release, version: '0.10.9' }, release] }),
   );
   let startedRequestId = '';
   let startedModules: unknown[] = [];
@@ -579,8 +579,8 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
     slug: 'burger-house',
     client_email: 'burger@example.com',
     client_role: 'restaurant_owner',
-    template: { template_key: 'restaurant-editorial', version: '0.10.0' },
-    visual: { preset: 'casual', colors: { accent: '#664433' } },
+    template: { template_key: 'restaurant-editorial', version: '0.11.0' },
+    visual: { preset: 'lagar', colors: { accent: '#664433' } },
     modules: startedModules,
     domain: { hostname: 'www.burger-house.example', mode: 'subdomain' },
     sanity_request_id: '00000000-0000-4000-8000-000000000402',
@@ -707,8 +707,8 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
           name: 'Burger House',
           slug: 'burger-house',
           client_email: 'burger@example.com',
-          template: { template_key: 'restaurant-editorial', version: '0.10.0' },
-          visual: { preset: 'casual', colors: { accent: '#664433' } },
+          template: { template_key: 'restaurant-editorial', version: '0.11.0' },
+          visual: { preset: 'lagar', colors: { accent: '#664433' } },
           domain: { hostname: 'www.burger-house.example', mode: 'subdomain' },
         },
       });
@@ -728,13 +728,25 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   await provisioning.getByLabel('Nombre').fill('Burger House');
   await provisioning.getByLabel('Slug interno').fill('burger-house');
   await provisioning.getByLabel('Email del cliente').fill('burger@example.com');
-  await provisioning.getByLabel('Dirección visual').selectOption('casual');
+  const designs = provisioning.getByLabel('Dirección visual');
+  await expect(designs.locator('option')).toHaveCount(9);
+  await expect(designs.locator('optgroup')).toHaveCount(4);
+  await designs.selectOption('lagar');
+  await expect(provisioning.getByText('Diseño seleccionado · Elegant')).toBeVisible();
+  await provisioning.getByRole('button', { name: 'Carta', exact: true }).click();
+  const preview = provisioning.getByRole('img', { name: 'Carta con el diseño Lagar' });
+  await expect(preview).toBeVisible();
+  await expect
+    .poll(() => preview.evaluate((image: HTMLImageElement) => image.naturalWidth))
+    .toBeGreaterThan(0);
+  await provisioning.getByRole('button', { name: 'Usar este diseño' }).click();
+  await expect(provisioning.getByText('Diseño seleccionado · Lagar')).toBeVisible();
   await expect(provisioning.getByLabel('Template versionado')).toHaveCount(0);
   await provisioning.getByText('Personalización de colores', { exact: true }).click();
   await provisioning.getByLabel('Valor de color: Acento', { exact: true }).fill('#664433');
   await expect(
     provisioning.getByLabel('Valor de color: Fondo general', { exact: true }),
-  ).toHaveAttribute('placeholder', '#fff4df');
+  ).toHaveAttribute('placeholder', '#fbf1db');
   await page.screenshot({ path: 'test-results/paleta-alta.png', fullPage: true });
   await provisioning.getByLabel('Dominio solicitado').fill('www.burger-house.example');
   await provisioning.getByRole('button', { name: 'Preparar restaurante completo' }).click();

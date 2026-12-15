@@ -1,3 +1,4 @@
+import { supportsExtendedPresets } from '../../../shared/stable-template.ts';
 import { pageAvailabilityRequest } from '../../../shared/page-availability.ts';
 import { executePageAvailability } from '../_shared/page-availability.ts';
 import {
@@ -8,7 +9,7 @@ import {
 import { authenticate } from '../_shared/auth.ts';
 import { resolveContentIntegration } from '../_shared/content-authorization.ts';
 import { handler, limitedJson } from '../_shared/http.ts';
-import { presetNames } from '../../../shared/visual.ts';
+import { presetNames, legacyPresetNames } from '../../../shared/visual.ts';
 import { contentRequest } from '../../../shared/content.ts';
 import { observePublication } from '../../../shared/publication-mutation.ts';
 import { publicationAdmin, publicationJournal } from '../_shared/publications.ts';
@@ -100,6 +101,31 @@ Deno.serve(
               }
             : {}),
         });
+        if (
+          'kind' in input &&
+          input.kind === 'settings' &&
+          input.action === 'save' &&
+          (await dependencies.canManageDesign?.(restaurantId))
+        ) {
+          const preset = (input.document.theme as { preset?: unknown } | undefined)?.preset;
+          if (
+            presetNames.some((name) => name === preset) &&
+            !legacyPresetNames.some((name) => name === preset)
+          ) {
+            const website = await admin
+              .from('restaurant_websites')
+              .select('installed_version')
+              .eq('restaurant_id', restaurantId)
+              .maybeSingle();
+            if (website.error)
+              throw new HttpError(503, 'No se pudo comprobar la versión instalada de la web.');
+            if (!supportsExtendedPresets(website.data?.installed_version))
+              throw new HttpError(
+                409,
+                'Instala y verifica el template v0.11.0 o posterior en esta web antes de usar este diseño.',
+              );
+          }
+        }
         if (input.action === 'delete_post') {
           const latest = await admin
             .from('publication_operations')
