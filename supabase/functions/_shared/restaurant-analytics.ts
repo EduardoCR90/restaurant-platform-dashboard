@@ -9,6 +9,7 @@ import {
   type AnalyticsResponse,
 } from '../../../shared/analytics.ts';
 import { HttpError } from '../../../shared/editor-service.ts';
+import { legalId, legalPublicationReady, legalSchema } from '../../../shared/legal.ts';
 import { revisionFingerprint } from '../../../shared/publications.ts';
 import { AnalyticsProviderError, googleAnalytics } from './google-analytics.ts';
 import { githubManagement, githubProvisioningConfiguration } from './github-management.ts';
@@ -123,9 +124,17 @@ export function restaurantAnalytics(db: SupabaseClient, restaurantId: string, ac
         if (deployment !== 'failed' && !deploymentIsStale(row.updated_at))
           return { state: 'deploying' };
       }
+      const store = await managedEditorialStore(db, restaurantId);
+      const legal = legalSchema.safeParse(
+        await store.query<unknown>('*[_id==$id && _type=="legal"][0]', { id: legalId }),
+      );
+      if (!legal.success || !legalPublicationReady(legal.data)) {
+        await save({ state: 'review' });
+        return { state: 'review', setup: 'legal' };
+      }
+
       const provider = googleAnalytics(env);
       const streamOrigin = new URL(site.site_url).origin;
-      const store = await managedEditorialStore(db, restaurantId);
       const displayName = label(restaurantId);
       const properties = row.property_name
         ? [await provider.getProperty(row.property_name)]

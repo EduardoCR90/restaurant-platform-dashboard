@@ -66,3 +66,9 @@ las cuotas del proyecto antes de un alta masiva.
 - [Cuotas de Data API](https://developers.google.com/analytics/devguides/reporting/data/v1/quotas)
 - [Cuotas de Admin API](https://developers.google.com/analytics/devguides/config/admin/v1/quotas)
 - [Límites de cuenta](https://support.google.com/analytics/answer/9303323)
+
+### Revisión del titular antes de conectar la medición
+
+Publica desde **Contenido → Legal y privacidad** el aviso legal y las políticas de privacidad y cookies revisados por el titular. Para un escaparate ficticio, distingue el restaurante de demostración de la persona o entidad que opera la web. El titular verifica sus datos y textos antes de publicar. La preparación de la medición comprueba que las políticas están publicadas y completas. Esa comprobación técnica no acredita su adecuación jurídica.
+
+Si existe una propiedad de GA4, reutiliza su flujo web. En privacidad y cookies, revisa la finalidad de medición, Google Analytics 4 como proveedor, el almacenamiento local, la duración de las preferencias, la retirada desde el pie, los datos recogidos y los derechos y contacto del responsable. Una vez revisados los avisos y comprobado el consentimiento, solo el titular puede confirmar la declaración de Google. Después, crea o reutiliza el secreto llamado `CodeCanario private transport` en ese flujo y pulsa **Preparar o reanudar analítica**.
