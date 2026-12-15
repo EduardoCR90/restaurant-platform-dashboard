@@ -1,10 +1,12 @@
 import { protectedPageSlugs } from './page-availability.ts';
 import { legalPublicationReady, legalRoutes, type LegalSettings } from './legal.ts';
 import { managedVisualKeys } from './visual.ts';
-import { designChanged, designBlockFields } from './editorial-permissions.ts';
+import { designChanged } from './editorial-permissions.ts';
 import { isWithdrawn, canWithdraw } from './editorial-state.ts';
 import {
+  blockSchema,
   contentRequest,
+  originalCompositionSlugs,
   documentSchemas,
   documentId,
   singletonIds,
@@ -92,6 +94,7 @@ function snapshot(
     permissions: {
       contractVersion: 1,
       manageDesign,
+      ...(kind === 'page' ? { editPageBlocks: true } : {}),
       designDraft: !!v.draft && designChanged(kind, v.published, v.draft),
     },
     draftRev: v.draft?._rev ?? null,
@@ -109,6 +112,45 @@ function mergeFields(original: JsonRecord, kind: Kind, fields: JsonRecord): Json
   for (const key of Object.keys(documentSchemas[kind].shape))
     if (!(key in fields)) delete merged[key];
   return merged;
+}
+function retainPageComposition(
+  kind: Kind,
+  fields: JsonRecord,
+  original: JsonRecord | undefined,
+  published?: JsonRecord,
+) {
+  if (kind !== 'page' || !original) return;
+  const previous = Array.isArray(original.blocks) ? original.blocks : [];
+  const blocks = Array.isArray(fields.blocks) ? fields.blocks : [];
+  if (
+    (blocks.length || previous.length) &&
+    fields.composition == null &&
+    (original.composition ?? published?.composition) != null &&
+    originalCompositionSlugs.has(String((original.slug as JsonRecord | undefined)?.current))
+  )
+    fields.composition = structuredClone(original.composition ?? published?.composition);
+
+  const byKey = new Map(previous.map((block: JsonRecord) => [block._key, block]));
+  const publishedByKey = new Map(
+    (Array.isArray(published?.blocks) ? published.blocks : []).map((block: JsonRecord) => [
+      block._key,
+      block._type,
+    ]),
+  );
+  if (!Array.isArray(fields.blocks)) return;
+  fields.blocks = (blocks as JsonRecord[]).map((block) => {
+    const old = byKey.get(block._key);
+    const oldType = publishedByKey.get(block._key);
+    if ((old && old._type !== block._type) || (oldType && oldType !== block._type))
+      throw new HttpError(422, 'Para cambiar el tipo de un bloque, quítalo y añade otro.');
+    if (!old) return block;
+    const schema = blockSchema.options.find((item) => item.shape._type.value === block._type);
+    if (!schema) return block;
+    const metadata = Object.fromEntries(
+      Object.entries(old).filter(([key]) => !Object.hasOwn(schema.shape, key)),
+    );
+    return { ...metadata, ...block };
+  });
 }
 function requiresVisualClient(kind: Kind, original: JsonRecord | undefined): boolean {
   if (!original) return false;
@@ -258,7 +300,7 @@ function protectCorePageIdentity(published: SanityDocument | undefined, fields: 
   const old = (published?.slug as { current?: string } | undefined)?.current;
   if (
     old &&
-    ['inicio', 'carta', 'restaurante', 'reservas'].includes(old) &&
+    originalCompositionSlugs.has(old) &&
     (fields.slug as { current?: string } | undefined)?.current !== old
   )
     throw new HttpError(
@@ -354,7 +396,7 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
     if (!manageDesign && designChanged(kind, before, after))
       throw new HttpError(
         403,
-        'Solo Super Admin puede cambiar diseño, branding o estructura de bloques. Puedes editar contenido, orden y visibilidad.',
+        'Solo Super Admin puede cambiar el preset o la identidad visual del restaurante.',
       );
   };
   // Hidden controls are still part of the document. Retain protected server
@@ -366,21 +408,6 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
         if (original && key in original) fields[key] = structuredClone(original[key]);
         else delete fields[key];
       }
-    } else if (kind === 'page' && Array.isArray(fields.blocks)) {
-      const originalBlocks = new Map(
-        (Array.isArray(original?.blocks) ? original.blocks : []).map((block: JsonRecord) => [
-          block._key,
-          block,
-        ]),
-      );
-      fields.blocks = fields.blocks.map((block: JsonRecord) => {
-        const old = originalBlocks.get(block._key);
-        for (const key of designBlockFields) {
-          if (old && key in old) block[key] = structuredClone(old[key]);
-          else delete block[key];
-        }
-        return block;
-      });
     }
     guardDesign(kind, original, fields);
   };
@@ -524,6 +551,7 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
     const fields = validateContent(req.kind, { ...clean(current.draft || published), ...restored });
     preserveVisualExtensions(req.kind, fields, current.draft || published);
     retainDesign(req.kind, published, fields);
+    retainPageComposition(req.kind, fields, current.draft || published, published);
     if (req.kind === 'page') protectCorePageIdentity(published, fields);
     await validateReferences(store, req.kind, fields, req.id);
     await preventLinksToWithdrawnPages(store, req.kind, fields, req.id);
@@ -571,6 +599,7 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
     const fields = validateContent(req.kind, req.document, 'draft');
     preserveVisualExtensions(req.kind, fields, current.draft || current.published);
     retainDesign(req.kind, current.draft || current.published, fields);
+    retainPageComposition(req.kind, fields, current.draft || current.published, current.published);
     await validateReferences(store, req.kind, fields, req.id);
     if (current.draft) {
       await store.mutate([
@@ -626,6 +655,7 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
   }
   preserveVisualExtensions(req.kind, fields, draft);
   retainDesign(req.kind, current.published, fields);
+  retainPageComposition(req.kind, fields, draft, current.published);
   await validateReferences(store, req.kind, fields, req.id);
   const pub = current.published;
   if (req.kind === 'page') protectCorePageIdentity(pub, fields);

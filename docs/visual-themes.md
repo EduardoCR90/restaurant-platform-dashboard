@@ -1,5 +1,7 @@
 # Fase 5 · Iteración 2 — Temas y composición
 
+La [guía del editor](component-editor.md) explica qué variantes puede seleccionar un propietario en sus bloques y qué ajustes globales administra Super Admin.
+
 Contrato visual canónico: `restaurant-astro-template` **v0.2.0**, commit `7340551f48a5f95e75d035ff70fb5c93f18d919a`. `visual-contract.lock.json` fija el archivo portable y su SHA-256; la prueba de integridad impide mantener un modelo visual divergente. No editar esa copia de forma independiente. Para ampliar el contrato, publicar primero una versión del template y actualizar copia, manifiesto y pruebas coordinadamente.
 
 ## Edición

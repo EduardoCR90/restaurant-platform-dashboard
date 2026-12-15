@@ -12,7 +12,13 @@ const user = {
   user_metadata: {},
   created_at: '2026-10-31T00:00:00Z',
 };
-async function mockedWorkspace(page: Page, superAdmin = false, contentModule = true, blog = false) {
+async function mockedWorkspace(
+  page: Page,
+  superAdmin = false,
+  contentModule = true,
+  blog = false,
+  historical = false,
+) {
   const accessToken =
     Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url') +
     '.' +
@@ -43,13 +49,19 @@ async function mockedWorkspace(page: Page, superAdmin = false, contentModule = t
   let snapshot = {
     id: blog ? 'post-1' : 'page1',
     visualContractVersion: 2 as const,
-    permissions: { contractVersion: 1 as const, manageDesign: superAdmin, designDraft: false },
+    permissions: {
+      contractVersion: 1 as const,
+      manageDesign: superAdmin,
+      designDraft: false,
+      editPageBlocks: true as const,
+    },
     kind: blog ? 'post' : 'page',
     draftRev: null as string | null,
     publishedRev: 'published-1' as string | null,
     document: {
       title: 'Experiencias',
-      slug: { _type: 'slug', current: 'experiencias' },
+      slug: { _type: 'slug', current: historical ? 'inicio' : 'experiencias' },
+      ...(historical ? { composition: { hero: { caption: 'Texto original de ensayo' } } } : {}),
       intro: 'Contenido de ensayo',
       blocks: [],
       ...(blog
@@ -147,7 +159,7 @@ async function mockedWorkspace(page: Page, superAdmin = false, contentModule = t
         body = snapshot;
       }
       if (request.action === 'publish') {
-        expect(request.draftRev).toBe('draft-1');
+        expect(request.draftRev).toBe(snapshot.draftRev);
         snapshot = { ...snapshot, draftRev: null, publishedRev: 'published-2' };
         publishedDocument = structuredClone(snapshot.document);
         body = snapshot;
@@ -178,7 +190,12 @@ async function mockedWorkspace(page: Page, superAdmin = false, contentModule = t
         snapshot = {
           id: 'new-generated',
           visualContractVersion: 2,
-          permissions: { contractVersion: 1, manageDesign: superAdmin, designDraft: false },
+          permissions: {
+            contractVersion: 1,
+            manageDesign: superAdmin,
+            designDraft: false,
+            editPageBlocks: true,
+          },
           kind: 'page',
           draftRev: 'new-draft',
           publishedRev: null,
@@ -201,6 +218,7 @@ async function mockedWorkspace(page: Page, superAdmin = false, contentModule = t
     }
     await route.fulfill({ json: body });
   });
+  return { published: () => publishedDocument };
 }
 test('rutas privadas y recuperación en móvil, sin llamadas de escritura remotas', async ({
   page,
@@ -1026,6 +1044,163 @@ test('guarda una página incompleta, conserva la edición al abrir la guía y en
     true,
   );
 });
+
+test('propietario añade, configura y publica bloques en una página nueva', async ({ page }) => {
+  const fixture = await mockedWorkspace(page);
+  await page.goto('/content/page/new');
+  await page.getByRole('textbox', { name: /^Título\s*\*$/ }).fill('Página nueva de ensayo');
+  await page.getByText('URL, buscadores y navegación', { exact: true }).click();
+  await page.getByRole('textbox', { name: /Identificador de la URL/ }).fill('nueva-pagina');
+  await page.getByRole('textbox', { name: 'Título SEO *', exact: true }).fill('Página nueva');
+  await page.getByRole('textbox', { name: /Descripción \(máximo/ }).fill('Descripción de ensayo');
+  await page.getByText('Bloques y composición de la página', { exact: true }).click();
+  await page.getByRole('button', { name: 'Añadir componente', exact: true }).click();
+  const search = page.getByRole('searchbox', { name: 'Buscar componentes' });
+  await expect(search).toBeFocused();
+  await search.fill('Presentacion');
+  await page.getByRole('button', { name: 'Añadir Hero / Presentación' }).click();
+  const block = page.locator('.block-editor .block-panel');
+  await expect(block.locator('summary')).toBeFocused();
+  await block.getByRole('textbox', { name: /^Título\s*\*$/ }).fill('Hero de ensayo');
+  await block.getByRole('combobox', { name: 'Presentación', exact: true }).selectOption('split');
+  await search.fill('Separador');
+  await page.getByRole('button', { name: 'Añadir Separador' }).click();
+  await page.getByRole('button', { name: 'Subir bloque 2' }).click();
+  await expect(block.first().locator('summary')).toContainText('Separador');
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Quitar bloque 1', exact: true }).click();
+  await expect(block).toHaveCount(1);
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  await expect(page).toHaveURL(/new-generated$/);
+  expect(fixture.published().blocks).toHaveLength(0);
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: /^Publicar cambios/ }).click();
+  await expect
+    .poll(() => fixture.published().blocks)
+    .toMatchObject([{ _type: 'hero', variant: 'split', title: 'Hero de ensayo' }]);
+  await page.reload();
+  await page.getByText('Bloques y composición de la página', { exact: true }).click();
+  await expect(block.getByRole('combobox', { name: 'Presentación', exact: true })).toHaveValue(
+    'split',
+  );
+  await expect(page.getByRole('link', { name: 'Gestión de módulos' })).toHaveCount(0);
+});
+
+test('la composición original requiere confirmación y puede restaurarse desde el editor del propietario', async ({
+  page,
+}) => {
+  const fixture = await mockedWorkspace(page, false, true, false, true);
+  await page.goto('/content/page/page1');
+  await page.getByText('Bloques y composición de la página', { exact: true }).click();
+  await expect(page.getByText('Composición original', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Añadir componente', exact: true }).click();
+  const add = page.getByRole('button', { name: 'Añadir Separador' });
+  page.once('dialog', async (dialog) => {
+    expect(dialog.message()).toContain('El contenido original se conservará');
+    await dialog.dismiss();
+  });
+  await add.click();
+  await expect(page.locator('.block-editor .block-panel')).toHaveCount(0);
+  page.once('dialog', (dialog) => dialog.accept());
+  await add.click();
+  await expect(page.getByText('Composición personalizada', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  await expect(
+    page.getByText('Borrador guardado. Estos cambios todavía no son públicos.'),
+  ).toBeVisible();
+  expect(fixture.published().blocks).toEqual([]);
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: /^Publicar cambios/ }).click();
+  await expect.poll(() => fixture.published().blocks).toHaveLength(1);
+  await page.reload();
+  await page.getByText('Bloques y composición de la página', { exact: true }).click();
+  await expect(page.getByText('Composición personalizada', { exact: true })).toBeVisible();
+  page.once('dialog', async (dialog) => {
+    expect(dialog.message()).toContain('se recuperará la composición original');
+    await dialog.accept();
+  });
+  await page.getByRole('button', { name: 'Quitar bloque 1' }).click();
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  await expect(
+    page.getByText('Borrador guardado. Estos cambios todavía no son públicos.'),
+  ).toBeVisible();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: /^Publicar cambios/ }).click();
+  await expect.poll(() => fixture.published().blocks).toEqual([]);
+  expect(fixture.published().composition).toEqual({
+    hero: { caption: 'Texto original de ensayo' },
+  });
+});
+
+for (const width of [1440, 768, 390, 320]) {
+  test(`biblioteca global para el propietario en ${width} px`, async ({ page }) => {
+    await mockedWorkspace(page);
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/content/page/page1');
+    await page.getByRole('textbox', { name: /^Título\s*\*$/ }).fill('Cambio local protegido');
+    await page.getByText('Bloques y composición de la página', { exact: true }).click();
+    const banner = page.getByRole('button', {
+      name: 'Ver documentación de componentes',
+      exact: true,
+    });
+    await banner.click();
+    let dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('button', { name: 'Cerrar documentación' })).toBeFocused();
+    await dialog.getByRole('searchbox').fill('Galeria');
+    await dialog.locator('summary').click();
+    await expect(dialog.getByRole('heading', { name: 'Qué puedes configurar' })).toBeVisible();
+    await expect(dialog.getByRole('img')).toHaveCount(2);
+    await page.keyboard.press('Escape');
+    await expect(banner).toBeFocused();
+    await expect(page.getByRole('textbox', { name: /^Título\s*\*$/ })).toHaveValue(
+      'Cambio local protegido',
+    );
+    await page.getByRole('button', { name: 'Añadir componente', exact: true }).click();
+    const grid = page.locator('.component-grid');
+    await expect(grid.locator('> li')).toHaveCount(10);
+    const previews = await grid
+      .locator('.component-preview')
+      .evaluateAll((nodes) =>
+        nodes.map((node) => [node.getAttribute('data-type'), node.textContent].join(' · ')),
+      );
+    expect(new Set(previews).size).toBe(10);
+    expect(
+      await grid
+        .locator('.component-card-actions')
+        .first()
+        .evaluate((el) => getComputedStyle(el).flexDirection),
+    ).toBe('column');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true,
+    );
+    await grid.screenshot({
+      path: `test-results/biblioteca-${width}.png`,
+      style: '.save-bar { position: static; }',
+    });
+    const search = page.getByRole('searchbox', { name: 'Buscar componentes' });
+    await search.fill('sin resultados');
+    await expect(
+      page.getByText('No hay componentes que coincidan con tu búsqueda.', { exact: true }),
+    ).toBeVisible();
+    await search.fill('Galería');
+    const trigger = grid.getByRole('button', { name: 'Ver documentación de Galería', exact: true });
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('heading', { name: 'Galería', exact: true })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Cerrar documentación' })).toBeFocused();
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await dialog.screenshot({ path: `test-results/guia-galeria-${width}.png` });
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    expect(errors).toEqual([]);
+  });
+}
 
 test('Super Admin asigna varios restaurantes en una invitación aislada', async ({ page }) => {
   await mockedWorkspace(page, true);

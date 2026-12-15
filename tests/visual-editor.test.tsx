@@ -46,7 +46,7 @@ it('blocks reorder, hide and remove only after confirmation, retaining keys and 
     return (
       <>
         <BlockEditor
-          manageDesign
+          canEditBlocks
           value={blocks}
           onChange={setBlocks}
           options={{ category: [], dish: [] }}
@@ -103,7 +103,7 @@ it('legacy server editor does not offer unsupported hide or variant controls', (
   expect(screen.queryByRole('button', { name: 'Ocultar bloque 1' })).not.toBeInTheDocument();
 });
 
-it('client editor retains content/order/visibility but has no layout or structural controls', () => {
+it('older Edge response retains content and order while structure controls are unavailable', () => {
   render(
     <BlockEditor
       value={[{ _type: 'divider', _key: 'one', variant: 'compact', spacing: 'large' }]}
