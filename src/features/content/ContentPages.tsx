@@ -20,11 +20,12 @@ import {
   type JsonRecord,
   type Snapshot,
 } from '../../../shared/content';
-import { contentApi } from '../../services/platform';
+import { contentApi, type Restaurant } from '../../services/platform';
 import { useRestaurant } from '../restaurants/RestaurantProvider';
 import { Feedback, Loading } from '../../components/Feedback';
 import { contentFields, initialDocument, normalizeDocument, kindLabels } from './fields';
 import type { ReferenceOptions } from './Fields';
+import { ThemeEditor } from './ThemeEditor';
 import { BlockEditor } from './BlockEditor';
 const draftSaved = 'Borrador guardado. Estos cambios todavía no son públicos.';
 const currency = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
@@ -257,7 +258,7 @@ export function ContentList() {
     </ContentGate>
   );
 }
-export function ContentEditor() {
+export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaurant } = {}) {
   const guard = useUnsavedChanges();
   const baseline = useRef<JsonRecord>({});
   const mounted = useRef(true);
@@ -268,15 +269,22 @@ export function ContentEditor() {
       guard.setDirty(false);
     };
   }, [guard]);
-  const { kind: raw, id } = useParams();
-  const parsed = kindSchema.safeParse(raw);
+  const params = useParams();
+  const id = appearanceTarget ? 'restaurant-settings' : params.id;
+  const parsed = kindSchema.safeParse(appearanceTarget ? 'settings' : params.kind);
   const kind = parsed.success ? parsed.data : null;
   const ctx = useRestaurant();
+  const restaurant = appearanceTarget ?? ctx.restaurant;
   const navigate = useNavigate();
   const location = useLocation();
   const createdDraftMessage = useRef(location.state?.savedDraft === true);
-  const allowed =
-    kind === 'legal' ? !!ctx.legalAllowed : kind === 'post' ? ctx.blogAllowed : ctx.contentAllowed;
+  const allowed = appearanceTarget
+    ? ctx.data?.admin === true && appearanceTarget.status === 'active'
+    : kind === 'legal'
+      ? !!ctx.legalAllowed
+      : kind === 'post'
+        ? ctx.blogAllowed
+        : ctx.contentAllowed;
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [document, setDocument] = useState<JsonRecord>({});
   const [options, setOptions] = useState<ReferenceOptions>({ category: [], dish: [] });
@@ -310,12 +318,12 @@ export function ContentEditor() {
     baseline.current = {};
     setMessage(createdDraftMessage.current ? draftSaved : '');
     createdDraftMessage.current = false;
-    if (!kind || !ctx.restaurant || !id || !allowed) {
+    if (!kind || !restaurant || !id || !allowed) {
       setLoading(false);
       return;
     }
     async function load() {
-      const restaurantId = ctx.restaurant!.id;
+      const restaurantId = restaurant!.id;
       const [categories, dishes, doc] = await Promise.all([
         kind === 'page' || kind === 'dish'
           ? contentApi.list({ restaurantId, action: 'list', kind: 'category' })
@@ -349,7 +357,7 @@ export function ContentEditor() {
     return () => {
       active = false;
     };
-  }, [kind, id, ctx.restaurant, allowed, version, setDirty]);
+  }, [kind, id, restaurant, allowed, version, setDirty]);
   useEffect(() => {
     if (!loading && location.hash === '#horarios')
       window.document.getElementById('horarios')?.scrollIntoView({ block: 'start' });
@@ -381,8 +389,7 @@ export function ContentEditor() {
   }
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (busy || loading || !dirty || !kind || !ctx.restaurant || (id !== 'new' && !snapshot))
-      return;
+    if (busy || loading || !dirty || !kind || !restaurant || (id !== 'new' && !snapshot)) return;
     const finish = guard.beginOperation();
     setBusy(true);
     setActivity('Guardando borrador…');
@@ -394,9 +401,12 @@ export function ContentEditor() {
       const next = await contentApi.document(
         snapshot
           ? {
-              restaurantId: ctx.restaurant.id,
+              restaurantId: restaurant.id,
               action: 'save',
               visualContractVersion: 2,
+              ...(kind === 'settings' && snapshot.semanticPalette
+                ? { paletteContractVersion: 1 }
+                : {}),
               kind,
               id: snapshot.id,
               draftRev: snapshot.draftRev,
@@ -404,7 +414,7 @@ export function ContentEditor() {
               document: valid,
             }
           : {
-              restaurantId: ctx.restaurant.id,
+              restaurantId: restaurant.id,
               action: 'create',
               visualContractVersion: 2,
               kind,
@@ -433,7 +443,7 @@ export function ContentEditor() {
     }
   }
   async function publish() {
-    if (busy || !kind || !ctx.restaurant || !snapshot?.draftRev || dirty) return;
+    if (busy || !kind || !restaurant || !snapshot?.draftRev || dirty) return;
     try {
       validateContent(kind, document);
     } catch (reason) {
@@ -448,7 +458,8 @@ export function ContentEditor() {
     if (
       !window.confirm(
         '¿Publicar este borrador? Los cambios aparecerán cuando la web termine de actualizarse.' +
-          allergenReview,
+          allergenReview +
+          (appearanceTarget ? ' Se publicará el borrador completo de Datos y horarios.' : ''),
       )
     )
       return;
@@ -463,7 +474,7 @@ export function ContentEditor() {
     setMessage('');
     try {
       const next = await contentApi.document({
-        restaurantId: ctx.restaurant.id,
+        restaurantId: restaurant.id,
         action: 'publish',
         operationId,
         kind,
@@ -492,7 +503,7 @@ export function ContentEditor() {
     if (
       busy ||
       !snapshot ||
-      !ctx.restaurant ||
+      !restaurant ||
       !window.confirm('¿Eliminar esta entrada y su borrador? Esta operación es definitiva.')
     )
       return;
@@ -505,7 +516,7 @@ export function ContentEditor() {
       await contentApi.deletePost({
         action: 'delete_post',
         kind: 'post',
-        restaurantId: ctx.restaurant.id,
+        restaurantId: restaurant.id,
         id: snapshot.id,
         draftRev: snapshot.draftRev,
         publishedRev: snapshot.publishedRev,
@@ -521,7 +532,7 @@ export function ContentEditor() {
     }
   }
   async function editorialAction(action: 'discard' | 'withdraw' | 'restore') {
-    if (busy || !ctx.restaurant || !kind || !id) return;
+    if (busy || !restaurant || !kind || !id) return;
     const text =
       action === 'discard'
         ? snapshot?.draftRev
@@ -552,7 +563,7 @@ export function ContentEditor() {
     setError('');
     setMessage('');
     const request = {
-      restaurantId: ctx.restaurant.id,
+      restaurantId: restaurant.id,
       kind,
       id: snapshot.id,
       draftRev: snapshot.draftRev,
@@ -598,12 +609,15 @@ export function ContentEditor() {
       }
     }
   }
-  return (
-    <ContentGate legal={kind === 'legal'} blog={kind === 'post'}>
+  if (appearanceTarget && !allowed)
+    return <p>La edición visual requiere un restaurante activo y permisos de Super Admin.</p>;
+  const Heading = appearanceTarget ? 'h3' : 'h1';
+  const content = (
+    <>
       {kind !== 'legal' && !singletonIds[kind] && (
         <Link to={`/content/${kind}`}>← Volver a {kindLabels[kind].toLowerCase()}</Link>
       )}
-      {kind === 'settings' && document.isFictional === true && (
+      {!appearanceTarget && kind === 'settings' && document.isFictional === true && (
         <StatusBanner
           tone="pending"
           title="Tu web contiene material de ejemplo y está fuera de indexación."
@@ -613,18 +627,20 @@ export function ContentEditor() {
       {kind !== 'settings' && <p className="eyebrow">{kindLabels[kind]}</p>}
 
       <div className="page-heading">
-        <h1>
-          {id === 'new'
-            ? (
-                {
-                  dish: 'Crear plato',
-                  category: 'Crear categoría',
-                  page: 'Crear página',
-                  post: 'Crear entrada',
-                } as Partial<Record<string, string>>
-              )[kind] || 'Crear contenido'
-            : String(document.title || document.name || kindLabels[kind])}
-        </h1>
+        <Heading>
+          {appearanceTarget
+            ? 'Identidad de la web'
+            : id === 'new'
+              ? (
+                  {
+                    dish: 'Crear plato',
+                    category: 'Crear categoría',
+                    page: 'Crear página',
+                    post: 'Crear entrada',
+                  } as Partial<Record<string, string>>
+                )[kind] || 'Crear contenido'
+              : String(document.title || document.name || kindLabels[kind])}
+        </Heading>
         <span className="badge">
           {snapshot && (snapshot.draftRev || snapshot.publishedRev)
             ? editorialLabels[
@@ -688,49 +704,65 @@ export function ContentEditor() {
                   />
                 )}
                 <fieldset disabled={busy}>
-                  <EditorialForm
-                    kind={kind}
-                    definitions={contentFields(
-                      kind,
-                      document,
-                      snapshot?.visualContractVersion === 2,
-                      ctx.data?.admin === true && snapshot?.permissions?.manageDesign === true,
-                    )}
-                    value={document}
-                    onChange={change}
-                    options={options}
-                    legalDraft={
-                      kind === 'legal' ? (
-                        <div>
-                          <p>
-                            Los textos generados son borradores. Confirma los datos, los
-                            tratamientos y la revisión jurídica antes de publicar.
-                          </p>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              change({
-                                ...document,
-                                notice:
-                                  document.notice ||
-                                  `Este sitio presenta la actividad de ${document.ownerName || '[titular]'}. Contacto: ${document.email || '[correo del titular]'}.\n\n[Describe la actividad, las condiciones de uso y la información específica que resulte aplicable.]`,
-                                privacy:
-                                  document.privacy ||
-                                  `Responsable: ${document.controller || '[responsable del tratamiento]'}.\n\n[Describe cada tratamiento, su finalidad y base jurídica, destinatarios, transferencias, conservación, derechos y vías de reclamación.]`,
-                                cookies:
-                                  document.cookies ||
-                                  '[Describe las tecnologías que realmente usa este sitio, sus finalidades, duración y responsables. Indica cómo modificar o retirar el consentimiento cuando corresponda.]',
-                                reviewed: false,
-                              })
-                            }
-                          >
-                            Completar textos vacíos con un borrador
-                          </button>
-                        </div>
-                      ) : undefined
-                    }
-                  />
+                  {appearanceTarget ? (
+                    snapshot?.permissions?.manageDesign === true && snapshot.semanticPalette ? (
+                      <ThemeEditor
+                        value={document.theme}
+                        onChange={(theme) => change({ ...document, theme })}
+                        semanticPalette
+                        provisionedPreset={snapshot.provisionedPreset}
+                      />
+                    ) : (
+                      <StatusBanner
+                        tone="pending"
+                        title="La configuración cromática necesita la versión actual del servidor editorial."
+                      />
+                    )
+                  ) : (
+                    <EditorialForm
+                      kind={kind}
+                      definitions={contentFields(
+                        kind,
+                        document,
+                        snapshot?.visualContractVersion === 2,
+                        ctx.data?.admin === true && snapshot?.permissions?.manageDesign === true,
+                      )}
+                      value={document}
+                      onChange={change}
+                      options={options}
+                      legalDraft={
+                        kind === 'legal' ? (
+                          <div>
+                            <p>
+                              Los textos generados son borradores. Confirma los datos, los
+                              tratamientos y la revisión jurídica antes de publicar.
+                            </p>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                change({
+                                  ...document,
+                                  notice:
+                                    document.notice ||
+                                    `Este sitio presenta la actividad de ${document.ownerName || '[titular]'}. Contacto: ${document.email || '[correo del titular]'}.\n\n[Describe la actividad, las condiciones de uso y la información específica que resulte aplicable.]`,
+                                  privacy:
+                                    document.privacy ||
+                                    `Responsable: ${document.controller || '[responsable del tratamiento]'}.\n\n[Describe cada tratamiento, su finalidad y base jurídica, destinatarios, transferencias, conservación, derechos y vías de reclamación.]`,
+                                  cookies:
+                                    document.cookies ||
+                                    '[Describe las tecnologías que realmente usa este sitio, sus finalidades, duración y responsables. Indica cómo modificar o retirar el consentimiento cuando corresponda.]',
+                                  reviewed: false,
+                                })
+                              }
+                            >
+                              Completar textos vacíos con un borrador
+                            </button>
+                          </div>
+                        ) : undefined
+                      }
+                    />
+                  )}
                   {kind === 'page' && (
                     <details className="editor-group">
                       <summary>Bloques y composición de la página</summary>
@@ -836,15 +868,15 @@ export function ContentEditor() {
                   message={message}
                   draft={message === draftSaved}
                 />
-                {ctx.restaurant && id !== 'new' && message && (
+                {restaurant && id !== 'new' && message && (
                   <p>
                     <a href="#actualizacion-web">Consultar Actualización de la web</a>
                   </p>
                 )}
-                {ctx.restaurant && id !== 'new' && (
+                {restaurant && id !== 'new' && (
                   <PublicationStatus
-                    key={`${ctx.restaurant.id}:${id}`}
-                    restaurantId={ctx.restaurant.id}
+                    key={`${restaurant.id}:${id}`}
+                    restaurantId={restaurant.id}
                     documentId={id}
                     publishing={publicationPending}
                     operationId={trackedPublication}
@@ -853,17 +885,17 @@ export function ContentEditor() {
                   />
                 )}
               </form>
-              {snapshot && id !== 'new' && ctx.restaurant && (
+              {!appearanceTarget && snapshot && id !== 'new' && restaurant && (
                 <TranslationEditor
-                  key={ctx.restaurant.id + ':' + snapshot.id}
-                  restaurantId={ctx.restaurant.id}
+                  key={restaurant.id + ':' + snapshot.id}
+                  restaurantId={restaurant.id}
                   kind={kind}
                   documentId={snapshot.id}
                   disabled={dirty || busy}
                   sourceRevision={snapshot.draftRev ?? snapshot.publishedRev}
                   refreshed={async () => {
                     const next = await contentApi.document({
-                      restaurantId: ctx.restaurant!.id,
+                      restaurantId: restaurant!.id,
                       action: 'get',
                       kind,
                       id: snapshot.id,
@@ -876,6 +908,13 @@ export function ContentEditor() {
           )}
         </>
       )}
+    </>
+  );
+  return appearanceTarget ? (
+    content
+  ) : (
+    <ContentGate legal={kind === 'legal'} blog={kind === 'post'}>
+      {content}
     </ContentGate>
   );
 }

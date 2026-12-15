@@ -1,6 +1,5 @@
 import { StatusBanner } from '../../components/StatusBanner';
 import {
-  contrastRatio,
   resolveVisualTheme,
   selectPreset,
   presetNames,
@@ -11,22 +10,30 @@ import {
   numberFields,
   choiceFields,
   optionLabels,
+  type PaletteOverrides,
 } from '../../../shared/visual';
+import { PaletteEditor } from './PaletteEditor';
+
 export function ThemeEditor({
   value,
   onChange,
+  semanticPalette = false,
+  provisionedPreset,
 }: {
   value: unknown;
   onChange: (value: unknown) => void;
+  semanticPalette?: boolean;
+  provisionedPreset?: (typeof presetNames)[number];
 }) {
   const data =
     value && typeof value === 'object' && !Array.isArray(value)
       ? (value as Record<string, unknown>)
       : {};
+  const previewData = { ...data, preset: data.preset ?? provisionedPreset };
   let invalid = false;
   let preview;
   try {
-    preview = resolveVisualTheme(data);
+    preview = resolveVisualTheme(previewData);
   } catch {
     invalid = true;
     preview = resolveVisualTheme(
@@ -41,7 +48,6 @@ export function ThemeEditor({
     else result[key] = next;
     onChange(result);
   };
-  const ratio = contrastRatio(preview.paper, preview.ink);
   function preset(next: string) {
     if (next === data.preset) return;
     if (
@@ -112,41 +118,43 @@ export function ThemeEditor({
           title="Completa los valores válidos para actualizar la vista previa."
         />
       )}
-      <details>
-        <summary>Personalizar colores</summary>
-        <div className="theme-controls">
-          {colorFields.map((key) => (
-            <div key={key}>
-              <label>
-                {visualLabels[key]}
-                <input
-                  aria-label={`Selector de color: ${visualLabels[key]}`}
-                  type="color"
-                  value={
-                    /^#[0-9a-f]{6}$/i.test(String(data[key])) ? String(data[key]) : preview[key]
-                  }
-                  onChange={(e) => set(key, e.target.value)}
-                />
-                <input
-                  aria-label={`Valor de color: ${visualLabels[key]}`}
-                  value={String(data[key] ?? '')}
-                  placeholder="Heredar · #RRGGBB"
-                  pattern="#[0-9a-fA-F]{6}"
-                  onChange={(e) => set(key, e.target.value)}
-                />
-              </label>
-              <button type="button" onClick={() => set(key, undefined)}>
-                Heredar {visualLabels[key].toLowerCase()}
-              </button>
-            </div>
-          ))}
-        </div>
-        <StatusBanner
-          tone={ratio < 4.5 ? 'pending' : 'neutral'}
-          title={`Contraste orientativo texto/fondo: ${ratio.toFixed(1)}:1.`}
-          description={ratio < 4.5 ? 'Contraste insuficiente: usa al menos 4.5:1.' : undefined}
+      {semanticPalette && (
+        <PaletteEditor
+          theme={previewData}
+          value={(data.colors ?? {}) as PaletteOverrides}
+          onChange={(colors) => set('colors', colors)}
         />
-      </details>
+      )}
+      {!semanticPalette && (
+        <details>
+          <summary>Personalizar colores</summary>
+          <div className="theme-controls">
+            {colorFields.map((key) => (
+              <div key={key}>
+                <label>
+                  {visualLabels[key]}
+                  <input
+                    aria-label={`Selector de color: ${visualLabels[key]}`}
+                    type="color"
+                    value={preview[key]}
+                    onChange={(event) => set(key, event.target.value)}
+                  />
+                  <input
+                    aria-label={`Valor de color: ${visualLabels[key]}`}
+                    value={String(data[key] ?? '')}
+                    placeholder="Heredar · #RRGGBB"
+                    pattern="#[0-9a-fA-F]{6}"
+                    onChange={(event) => set(key, event.target.value)}
+                  />
+                </label>
+                <button type="button" onClick={() => set(key, undefined)}>
+                  Heredar {visualLabels[key].toLowerCase()}
+                </button>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
       <details>
         <summary>Tipografías, botones y variantes</summary>
         <div className="theme-controls">

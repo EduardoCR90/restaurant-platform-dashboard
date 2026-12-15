@@ -1,0 +1,99 @@
+.palette-editor,
+.palette-contrast,
+.palette-group {
+  margin-block: 1rem;
+}
+.palette-editor summary,
+.palette-contrast summary {
+  font-weight: 700;
+  cursor: pointer;
+}
+.palette-preview {
+  margin-inline: 0;
+  background: var(--color-background);
+  color: var(--color-text);
+  border: 1px solid var(--color-separator);
+}
+.palette-preview-nav,
+.palette-preview-body,
+.palette-preview-footer {
+  padding: clamp(0.75rem, 3vw, 1.4rem);
+}
+.palette-preview-nav,
+.palette-preview-actions {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.palette-preview-nav {
+  background: var(--color-header-background);
+  color: var(--color-navigation-text);
+}
+.palette-preview-body {
+  display: grid;
+  gap: 0.8rem;
+}
+.palette-preview-body p {
+  margin: 0.2rem 0;
+  color: var(--color-muted-text);
+}
+.palette-preview-link {
+  color: var(--color-link);
+  text-decoration: underline;
+}
+.palette-preview-card {
+  background: var(--color-card-background);
+  border: 1px solid var(--color-card-border);
+  padding: 0.6rem;
+}
+.palette-preview-actions {
+  justify-content: flex-start;
+}
+.palette-preview-actions span {
+  padding: 0.5rem;
+  color: var(--color-button-text);
+  background: var(--color-button-background);
+  border: 1px solid var(--color-button-border);
+}
+.palette-preview-actions span + span {
+  color: var(--color-secondary-button-text);
+  background: var(--color-secondary-button-background);
+  border-color: var(--color-secondary-button-border);
+}
+.palette-preview-footer {
+  background: var(--color-footer-background);
+  color: var(--color-footer-text);
+}
+.palette-entry {
+  border-block-start: 1px solid var(--line);
+  padding-block: 0.7rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 1rem;
+}
+.palette-entry p {
+  margin: 0;
+  color: var(--muted);
+}
+.palette-inputs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.palette-inputs input[type='color'] {
+  inline-size: 44px;
+  min-block-size: 44px;
+  padding: 0.25rem;
+  cursor: pointer;
+}
+.palette-inputs input:not([type='color']) {
+  inline-size: 7em;
+  min-block-size: 44px;
+}
+.palette-inputs input[aria-invalid='true'] {
+  border-color: #a62232;
+}

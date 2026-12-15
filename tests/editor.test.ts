@@ -1523,3 +1523,37 @@ it('devuelve los datos de carta de la revisión en edición sin confundir el est
     },
   ]);
 });
+
+it('keeps new semantic colors when an older editor saves and enforces Super Admin for changes', async () => {
+  const f = fakeStore();
+  const id = 'restaurant-settings';
+  const theme = { preset: 'casual', colors: { accent: '#884488' } };
+  const doc = { name: 'Piloto local', theme };
+  f.docs.set(id, { ...doc, _id: id, _type: 'settings', _rev: 'pub' });
+  const request = {
+    restaurantId,
+    action: 'save',
+    kind: 'settings',
+    id,
+    publishedRev: 'pub',
+    draftRev: null,
+    visualContractVersion: 2,
+    document: { name: 'New name', theme: { preset: 'casual' } },
+  };
+  await executeContent(request, f.deps);
+  const draft = f.docs.get(`drafts.${id}`)!;
+  expect(draft.theme).toEqual(theme);
+  const reset = {
+    ...request,
+    draftRev: draft._rev,
+    paletteContractVersion: 1,
+    document: { ...doc, theme: { preset: 'casual', colors: {} } },
+  };
+  f.deps.canManageDesign.mockResolvedValue(false);
+  await expect(executeContent(reset, f.deps)).rejects.toMatchObject({ status: 403 });
+  expect(f.docs.get(`drafts.${id}`)?.theme).toEqual(theme);
+  f.deps.canManageDesign.mockResolvedValue(true);
+  await executeContent(reset, f.deps);
+  expect(f.docs.get(`drafts.${id}`)?.theme).toEqual({ preset: 'casual', colors: {} });
+  expect(f.docs.get(id)?.theme).toEqual(theme);
+});

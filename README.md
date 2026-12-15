@@ -37,6 +37,7 @@ npm run check:edge # requiere Deno 2
 - [Configurar Supabase, SQL, usuarios y funciones](docs/supabase.md).
 - [Roles, RLS y límites de confianza](docs/security.md).
 - [Contratos Sanity y edición](docs/sanity.md).
+- [Personalización visual y alta automática](docs/restaurant-palette.md).
 - [Editar páginas, utilizar la biblioteca y conocer los permisos](docs/component-editor.md).
 - [Vercel, móvil y trabajo desde Codex Cloud](docs/deployment.md).
 - [Despliegue manual de Edge Functions desde GitHub](docs/edge-deployment.md).

@@ -595,11 +595,27 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
       'Recarga el dashboard para editar esta configuración visual sin perder campos.',
     );
   if (req.action === 'save') {
-    guardDesign(req.kind, current.draft || current.published, req.document);
-    const fields = validateContent(req.kind, req.document, 'draft');
-    preserveVisualExtensions(req.kind, fields, current.draft || current.published);
-    retainDesign(req.kind, current.draft || current.published, fields);
-    retainPageComposition(req.kind, fields, current.draft || current.published, current.published);
+    const original = current.draft || current.published;
+    const savedTheme = original?.theme as JsonRecord | undefined;
+    const requestedTheme = req.document.theme as JsonRecord | null | undefined;
+    // Prior clients know the visual v2 fields but strip nested palette overrides.
+    // Preserve the server value while allowing edits to other settings.
+    const document =
+      req.kind === 'settings' &&
+      req.paletteContractVersion !== 1 &&
+      savedTheme?.colors &&
+      typeof savedTheme.colors === 'object' &&
+      (!requestedTheme || !Object.hasOwn(requestedTheme, 'colors'))
+        ? {
+            ...req.document,
+            theme: { ...requestedTheme, colors: savedTheme.colors },
+          }
+        : req.document;
+    guardDesign(req.kind, original, document);
+    const fields = validateContent(req.kind, document, 'draft');
+    preserveVisualExtensions(req.kind, fields, original);
+    retainDesign(req.kind, original, fields);
+    retainPageComposition(req.kind, fields, original, current.published);
     await validateReferences(store, req.kind, fields, req.id);
     if (current.draft) {
       await store.mutate([

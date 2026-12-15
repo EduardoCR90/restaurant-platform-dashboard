@@ -607,6 +607,7 @@ export const contentRequest = z.discriminatedUnion('action', [
     restaurantId: z.uuid(),
     action: z.literal('save'),
     visualContractVersion: z.literal(2).optional(),
+    paletteContractVersion: z.literal(1).optional(),
     kind: kindSchema,
     id: documentId,
     draftRev: revision,
@@ -638,6 +639,8 @@ export type Snapshot = {
     editPageBlocks?: true;
   };
   visualContractVersion?: 2;
+  semanticPalette?: boolean;
+  provisionedPreset?: 'elegant' | 'modern' | 'casual';
   id: string;
   kind: Kind;
   draftRev: string | null;
@@ -667,6 +670,8 @@ export const snapshotSchema = z.object({
     })
     .optional(),
   visualContractVersion: z.literal(2).optional(),
+  semanticPalette: z.boolean().optional(),
+  provisionedPreset: z.enum(['elegant', 'modern', 'casual']).optional(),
   publicationId: z.uuid().optional(),
   id: documentId,
   kind: kindSchema,

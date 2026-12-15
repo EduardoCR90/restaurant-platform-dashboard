@@ -1,3 +1,5 @@
+import { PaletteEditor } from '../src/features/content/PaletteEditor';
+import type { PaletteOverrides } from '../shared/visual';
 import { useState } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -116,4 +118,29 @@ it('older Edge response retains content and order while structure controls are u
   expect(screen.queryByLabelText('Espacio')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Añadir bloque' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Quitar bloque 1' })).not.toBeInTheDocument();
+});
+
+it('edita colores independientes y restablece una selección o la paleta completa', async () => {
+  function Editor() {
+    const [colors, setColors] = useState<PaletteOverrides>({});
+    return (
+      <>
+        <PaletteEditor theme={{ preset: 'modern' }} value={colors} onChange={setColors} />
+        <output data-testid="palette-value">{JSON.stringify(colors)}</output>
+      </>
+    );
+  }
+  render(<Editor />);
+  await userEvent.click(screen.getByText('Personalización de colores', { exact: true }));
+  const background = screen.getByLabelText('Valor de color: Fondo general');
+  const appearance = screen.getByLabelText('Valor de color: Texto principal');
+  expect(background).toHaveAttribute('placeholder', '#fafafa');
+  await userEvent.type(background, '#112233');
+  await userEvent.type(appearance, '#223344');
+  expect(screen.getByTestId('palette-value')).toHaveTextContent('"text":"#223344"');
+  await userEvent.click(screen.getByRole('button', { name: 'Restablecer Fondo general' }));
+  expect(background).toHaveValue('');
+  expect(appearance).toHaveValue('#223344');
+  await userEvent.click(screen.getByRole('button', { name: 'Restablecer toda la paleta' }));
+  expect(screen.getByTestId('palette-value')).toHaveTextContent('{}');
 });

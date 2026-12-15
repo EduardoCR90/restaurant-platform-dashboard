@@ -559,7 +559,7 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   await mockedWorkspace(page, true);
   const release = {
     template_key: 'restaurant-editorial',
-    version: '0.4.0',
+    version: '0.10.0',
     source_commit: 'a'.repeat(40),
     distribution_hash: 'b'.repeat(64),
     configuration_contract: 1,
@@ -567,7 +567,7 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
     visual_contract: 2,
   };
   await page.route(`https://${project}.supabase.co/rest/v1/template_releases*`, (route) =>
-    route.fulfill({ json: [release] }),
+    route.fulfill({ json: [{ ...release, version: '0.9.9' }, release] }),
   );
   let startedRequestId = '';
   let startedModules: unknown[] = [];
@@ -579,8 +579,8 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
     slug: 'burger-house',
     client_email: 'burger@example.com',
     client_role: 'restaurant_owner',
-    template: { template_key: 'restaurant-editorial', version: '0.4.0' },
-    visual: { preset: 'casual' },
+    template: { template_key: 'restaurant-editorial', version: '0.10.0' },
+    visual: { preset: 'casual', colors: { accent: '#664433' } },
     modules: startedModules,
     domain: { hostname: 'www.burger-house.example', mode: 'subdomain' },
     sanity_request_id: '00000000-0000-4000-8000-000000000402',
@@ -653,7 +653,9 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
         return;
       }
       if (request.operation === 'preflight') {
-        await route.fulfill({ json: { slugTaken: false, domainTaken: false } });
+        await route.fulfill({
+          json: { slugTaken: false, domainTaken: false, semanticPalette: true },
+        });
         return;
       }
       if (request.operation === 'domain_check') {
@@ -705,8 +707,8 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
           name: 'Burger House',
           slug: 'burger-house',
           client_email: 'burger@example.com',
-          template: { template_key: 'restaurant-editorial', version: '0.4.0' },
-          visual: { preset: 'casual' },
+          template: { template_key: 'restaurant-editorial', version: '0.10.0' },
+          visual: { preset: 'casual', colors: { accent: '#664433' } },
           domain: { hostname: 'www.burger-house.example', mode: 'subdomain' },
         },
       });
@@ -727,6 +729,13 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   await provisioning.getByLabel('Slug interno').fill('burger-house');
   await provisioning.getByLabel('Email del cliente').fill('burger@example.com');
   await provisioning.getByLabel('Dirección visual').selectOption('casual');
+  await expect(provisioning.getByLabel('Template versionado')).toHaveCount(0);
+  await provisioning.getByText('Personalización de colores', { exact: true }).click();
+  await provisioning.getByLabel('Valor de color: Acento', { exact: true }).fill('#664433');
+  await expect(
+    provisioning.getByLabel('Valor de color: Fondo general', { exact: true }),
+  ).toHaveAttribute('placeholder', '#fff4df');
+  await page.screenshot({ path: 'test-results/paleta-alta.png', fullPage: true });
   await provisioning.getByLabel('Dominio solicitado').fill('www.burger-house.example');
   await provisioning.getByRole('button', { name: 'Preparar restaurante completo' }).click();
   await expect(page.getByText('Acción manual pendiente')).toBeVisible();
@@ -1692,6 +1701,72 @@ test('Vista general presenta analítica por periodo con datos agregados y cabe e
   await expect.poll(() => [...new Set(periods)]).toEqual([30, 7, 90]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: 'test-results/analytics-mobile.png', fullPage: true });
+});
+
+test('Super Admin guarda, publica y restablece una personalización del restaurante seleccionado', async ({
+  page,
+}) => {
+  await mockedWorkspace(page, true);
+  let snapshot = {
+    id: 'restaurant-settings',
+    kind: 'settings',
+    visualContractVersion: 2,
+    semanticPalette: true,
+    provisionedPreset: 'casual',
+    permissions: { contractVersion: 1, manageDesign: true, designDraft: false },
+    draftRev: null as string | null,
+    publishedRev: 'pub',
+    document: {
+      name: 'Piloto local',
+      tagline: 'Cocina local',
+      concept: 'Concepto de ensayo',
+      address: 'Dirección de ensayo',
+      phone: '000',
+      email: 'pilot@example.test',
+      hours: [{ _key: 'h', days: 'Lunes', time: '12:00' }],
+      isFictional: true,
+      theme: { colors: {} },
+    },
+  };
+  let published = snapshot.document;
+  await page.route(`https://${project}.supabase.co/functions/v1/content`, async (route) => {
+    const input = route.request().postDataJSON();
+    expect(input.restaurantId).toBe(b);
+    expect(input.kind).toBe('settings');
+    if (input.action === 'save') {
+      expect(input.publishedRev).toBe(snapshot.publishedRev);
+      expect(input.document.email).toBe('pilot@example.test');
+      snapshot = { ...snapshot, draftRev: 'draft', document: input.document };
+    }
+    if (input.action === 'publish') {
+      expect(input.draftRev).toBe('draft');
+      published = snapshot.document;
+      snapshot = { ...snapshot, draftRev: null, publishedRev: 'published-again' };
+    }
+    await route.fulfill({ json: snapshot });
+  });
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto(`/administration/settings?restaurante=${b}`);
+  await page.getByText('Personalización visual', { exact: true }).click();
+  await page.getByText('Personalización de colores', { exact: true }).click();
+  const background = page.getByRole('textbox', { name: 'Valor de color: Fondo general' });
+  await expect(background).toHaveAttribute('placeholder', '#fff4df');
+  await background.fill('#112233');
+  await expect(page.getByText(/combinaciones para revisar/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page
+    .locator('.palette-preview')
+    .screenshot({ path: 'test-results/paleta-existente-mobile.png' });
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  await expect(
+    page.getByText('Borrador guardado. Estos cambios todavía no son públicos.'),
+  ).toBeVisible();
+  expect(published.theme.colors).toEqual({});
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Publicar cambios ↗' }).click();
+  await expect.poll(() => published.theme.colors).toEqual({ background: '#112233' });
+  await page.getByRole('button', { name: 'Restablecer toda la paleta' }).click();
+  await expect(background).toHaveValue('');
 });
 
 test('Super Admin conserva la consulta de dominio y versión', async ({ page }) => {

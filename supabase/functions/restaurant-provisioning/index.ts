@@ -1,4 +1,5 @@
 import { restaurantAnalytics, runAnalyticsInBackground } from '../_shared/restaurant-analytics.ts';
+import { latestStableTemplate, supportsSemanticPalette } from '../../../shared/stable-template.ts';
 import { initializeEditorialContent } from '../../../shared/editorial-seed.ts';
 import { managedEditorialStore } from '../_shared/managed-editorial-store.ts';
 import { seedImages } from '../_shared/editorial-seed-images.ts';
@@ -233,6 +234,7 @@ Deno.serve(
       ]);
       if (results.some((result) => result?.error)) databaseFailure();
       return {
+        semanticPalette: true,
         slugTaken: results.slice(0, 2).some((result) => !!result?.data?.length),
         domainTaken: results.slice(2).some((result) => !!result?.data?.length),
       };
@@ -286,8 +288,39 @@ Deno.serve(
 
     const payload: Record<string, unknown> = { request_id: input.payload.request_id };
     if (input.operation === 'start') {
+      const prior = await admin
+        .from('restaurant_provisioning_jobs')
+        .select('template_key,template_version')
+        .eq('request_id', input.payload.request_id)
+        .maybeSingle();
+      if (prior.error) databaseFailure();
+      let template: { template_key: string; version: string };
+      if (prior.data) {
+        template = { template_key: prior.data.template_key, version: prior.data.template_version };
+      } else {
+        const releases = await admin
+          .from('template_releases')
+          .select(
+            'template_key,version,source_commit,distribution_hash,configuration_contract,content_contract,visual_contract',
+          )
+          .eq('template_key', 'restaurant-editorial');
+        if (releases.error) databaseFailure();
+        const latest = latestStableTemplate(releases.data ?? []);
+        if (!latest)
+          throw new HttpError(409, 'El catálogo no contiene una versión estable del template.');
+        template = { template_key: latest.template_key, version: latest.version };
+      }
+      if (
+        Object.keys(input.payload.visual.colors ?? {}).length &&
+        !supportsSemanticPalette(template.version)
+      )
+        throw new HttpError(
+          409,
+          'El template estable disponible aún no admite la personalización de colores.',
+        );
       const normalized = {
         ...input.payload,
+        template,
         client_email: input.payload.client_email.toLowerCase(),
       };
       const identity = await restaurantProvisioningIdentity(normalized);
@@ -385,21 +418,26 @@ Deno.serve(
             await record('running');
             try {
               const store = await managedEditorialStore(admin, job.restaurant_id);
-              const outcome = await initializeEditorialContent(store, job.name, async () => {
-                return Promise.all(
-                  seedImages.map(async (encoded) => {
-                    const asset = await store.upload(
-                      Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0)),
-                      'image/jpeg',
-                    );
-                    return {
-                      _type: 'editorialImage' as const,
-                      asset: { _type: 'reference' as const, _ref: asset._id },
-                      alt: 'Imagen gastronómica de ejemplo',
-                    };
-                  }),
-                );
-              });
+              const outcome = await initializeEditorialContent(
+                store,
+                job.name,
+                async () => {
+                  return Promise.all(
+                    seedImages.map(async (encoded) => {
+                      const asset = await store.upload(
+                        Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0)),
+                        'image/jpeg',
+                      );
+                      return {
+                        _type: 'editorialImage' as const,
+                        asset: { _type: 'reference' as const, _ref: asset._id },
+                        alt: 'Imagen gastronómica de ejemplo',
+                      };
+                    }),
+                  );
+                },
+                job.visual,
+              );
               await record(outcome);
             } catch {
               await record('failed');

@@ -1,3 +1,4 @@
+import { storedThemeSchema } from './visual.ts';
 import type { ContentStore, SanityDocument } from './editor-service.ts';
 
 export const seedMarker = 'platform-editorial-seed';
@@ -37,7 +38,8 @@ const menu = [
   ],
 ] as const;
 type Image = { _type: 'editorialImage'; asset: { _type: 'reference'; _ref: string }; alt: string };
-export function buildSeedDocuments(name: string, photos: readonly Image[]) {
+export function buildSeedDocuments(name: string, photos: readonly Image[], visual?: unknown) {
+  const theme = visual ? storedThemeSchema.parse(visual) : undefined;
   const title = `Bienvenidos a ${name}`;
   const labels = [
     ['inicio', title, 'Una propuesta de ejemplo para conocer nuestra carta.'],
@@ -54,6 +56,9 @@ export function buildSeedDocuments(name: string, photos: readonly Image[]) {
       concept: 'Contenido inicial de ejemplo para presentar el restaurante.',
       hours: [],
       isFictional: true,
+      ...(theme && Object.keys(theme).length
+        ? { theme: { _type: 'restaurantTheme', ...theme } }
+        : {}),
       editorial: { menu: { noAllergens: 'Información de alérgenos pendiente de confirmar' } },
     },
     {
@@ -142,6 +147,7 @@ export async function initializeEditorialContent(
   store: ContentStore,
   name: string,
   loadImages: () => Promise<readonly Image[]>,
+  visual?: unknown,
 ): Promise<'created' | 'already_seeded' | 'existing'> {
   const first = await state(store);
   if (first.marker) return 'already_seeded';
@@ -153,7 +159,9 @@ export async function initializeEditorialContent(
   try {
     await store.mutate([
       { create: { _id: seedMarker, _type: 'platformEditorialSeed', version: 1 } },
-      ...buildSeedDocuments(name, photos).map((document) => ({ createIfNotExists: document })),
+      ...buildSeedDocuments(name, photos, visual).map((document) => ({
+        createIfNotExists: document,
+      })),
     ]);
   } catch (error) {
     if ((await state(store)).marker) return 'already_seeded';
