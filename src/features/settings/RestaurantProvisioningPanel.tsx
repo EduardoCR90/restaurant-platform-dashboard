@@ -19,7 +19,12 @@ import {
 import { moduleNames, type TemplateRelease } from '../../../shared/platform-contract';
 import { modules as moduleCatalog } from '../../../shared/access';
 import { presetNames, paletteSchema, type PaletteOverrides } from '../../../shared/visual';
-import { latestStableTemplate, supportsSemanticPalette } from '../../../shared/stable-template';
+import {
+  latestStableTemplate,
+  supportsSemanticPalette,
+  supportsExtendedPresets,
+} from '../../../shared/stable-template';
+import { PresetPicker } from '../content/PresetPicker';
 import { PaletteEditor } from '../content/PaletteEditor';
 import { useRestaurant } from '../restaurants/RestaurantProvider';
 
@@ -385,28 +390,11 @@ export function RestaurantProvisioningPanel({
         </fieldset>
         <fieldset>
           <legend>Web y diseño</legend>
-          <label>
-            Dirección visual
-            <select
-              value={preset}
-              onChange={(event) => setPreset(event.target.value as typeof preset)}
-            >
-              <option value="elegant">Elegant</option>
-              <option value="modern">Modern</option>
-              <option value="casual">Casual</option>
-            </select>
-          </label>
-          <figure className="preset-preview">
-            <img
-              src={`/component-library/preset-${preset}.webp`}
-              alt={`Ejemplo del diseño ${preset}`}
-              width="440"
-              height="250"
-            />
-            <figcaption>
-              Vista previa del diseño. El cliente añadirá su propio contenido.
-            </figcaption>
-          </figure>
+          <PresetPicker
+            value={preset}
+            onChange={setPreset}
+            extended={supportsExtendedPresets(stable?.version)}
+          />
           {stable && supportsSemanticPalette(stable.version) && (
             <PaletteEditor theme={{ preset }} value={colors} onChange={setColors} />
           )}

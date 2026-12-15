@@ -1,6 +1,22 @@
 import { z } from "zod";
 // Canonical portable contract, distributed unchanged to the editor/backend and Studio.
-export const presetNames = ["elegant", "modern", "casual"] as const;
+export const legacyPresetNames = ["elegant", "modern", "casual"] as const;
+export const presetNames = [
+  ...legacyPresetNames, "kanso", "forno", "distrito", "taberna", "lagar", "atlantico",
+] as const;
+export type PresetName = (typeof presetNames)[number];
+export const presetGroups = ["Asiáticos", "Pizzerías", "Bares de platos combinados", "Restaurantes canarios"] as const;
+export const presetCatalog = {
+  kanso: { label: "Kanso", group: "Asiáticos", description: "Japonés minimalista · imagen enmarcada, tipografía serena y carta lineal." },
+  modern: { label: "Modern", group: "Asiáticos", description: "Oriental contemporáneo · portada dividida, líneas limpias y galería en cuadrícula." },
+  forno: { label: "Forno", group: "Pizzerías", description: "Italiano tradicional · portada de trattoria y carta de dos columnas." },
+  distrito: { label: "Distrito", group: "Pizzerías", description: "Urbano moderno · retícula marcada, titulares rotundos y carta con fotos." },
+  casual: { label: "Casual", group: "Bares de platos combinados", description: "Ambiente informal · portada envolvente, botones curvos y carta visual." },
+  taberna: { label: "Taberna", group: "Bares de platos combinados", description: "Estilo taberna · fondo oscuro, mostrador a dos columnas y carta compacta." },
+  lagar: { label: "Lagar", group: "Restaurantes canarios", description: "Guachinche tradicional · cabecera de rótulo, fotos cálidas y carta por bandas." },
+  atlantico: { label: "Atlántico", group: "Restaurantes canarios", description: "Cocina atlántica · cabecera marina, portada panorámica y carta en columnas." },
+  elegant: { label: "Elegant", group: "Restaurantes canarios", description: "Gastronómico premium · composición editorial, fotografías amplias y carta sobria." },
+} as const satisfies Record<PresetName, { label: string; group: (typeof presetGroups)[number]; description: string }>;
 export const variantOptions = {
   hero: ["editorial", "compact", "split", "cover"],
   menu: ["editorial", "compact", "grid"],
@@ -224,6 +240,12 @@ export const managedVisualKeys = [
   "preset",
   "colors",
 ] as const;
+function design(
+  name: PresetName,
+  values: Partial<VisualTheme>,
+): VisualTheme {
+  return { ...visualDefaults, name, preset: name, ...values };
+}
 export const themePresets: Record<(typeof presetNames)[number], VisualTheme> = {
   elegant: {
     ...visualDefaults,
@@ -286,6 +308,42 @@ export const themePresets: Record<(typeof presetNames)[number], VisualTheme> = {
     gallery: "compact",
     cta: "compact",
   },
+  kanso: design("kanso", {
+    paper: "#f6f3eb", ink: "#242a25", accent: "#4b5e46", muted: "#545b52",
+    surface: "#e8eadf", line: "#b9c2b6", imagePlaceholder: "#d9ded3",
+    contentMax: 1340, readingWidth: 42, header: "centered", footer: "minimal",
+    hero: "compact", menu: "editorial", gallery: "grid", cta: "editorial", button: "outline",
+  }),
+  forno: design("forno", {
+    paper: "#fff5e3", ink: "#33251e", accent: "#962f25", muted: "#655146",
+    surface: "#f4e3c9", line: "#b99172", imagePlaceholder: "#e5ccb0", onDarkMuted: "#f4dbc3",
+    header: "centered", footer: "columns", hero: "cover", menu: "compact", gallery: "editorial",
+    cta: "editorial", buttonShape: "pill", gutterMax: 5, readingWidth: 43,
+  }),
+  distrito: design("distrito", {
+    paper: "#f8f3ea", ink: "#191919", accent: "#ad301f", muted: "#555048",
+    surface: "#f5d894", line: "#242424", imagePlaceholder: "#ddd4c6",
+    font: "sans", sansFont: "system", footer: "minimal", header: "compact", hero: "split",
+    menu: "grid", gallery: "grid", featured: "grid", cta: "split", spaceMin: 3, spaceMax: 8,
+  }),
+  taberna: design("taberna", {
+    paper: "#2c221d", ink: "#fff0d6", accent: "#efb876", muted: "#e0c3a9",
+    surface: "#3d2c24", line: "#94705b", imagePlaceholder: "#634936", onDarkMuted: "#e0c3a9",
+    header: "compact", footer: "columns", hero: "split", menu: "compact", gallery: "compact",
+    featured: "compact", buttonShape: "soft", cta: "split", contentMax: 1380,
+  }),
+  lagar: design("lagar", {
+    paper: "#fbf1db", ink: "#33261b", accent: "#793b2d", muted: "#5e4d35",
+    surface: "#efe2c3", line: "#9b7c54", imagePlaceholder: "#dfcba4",
+    header: "editorial", footer: "columns", hero: "split", menu: "compact",
+    gallery: "editorial", featured: "compact", cta: "compact", gutterMax: 5, spaceMax: 8,
+  }),
+  atlantico: design("atlantico", {
+    paper: "#f2f7f5", ink: "#12363c", accent: "#176072", muted: "#425e60",
+    surface: "#d9eae8", line: "#8facae", imagePlaceholder: "#bdd6d7", onDarkMuted: "#c5e1e3",
+    header: "compact", footer: "minimal", hero: "cover", menu: "compact",
+    gallery: "grid", featured: "grid", cta: "split", buttonShape: "soft", readingWidth: 47,
+  }),
 };
 export function resolveVisualTheme(
   raw: unknown = {},
@@ -346,8 +404,29 @@ export function contrastRatio(a: string, b: string) {
   return (x + 0.05) / (y + 0.05);
 }
 
+// The previous three presets keep their contextual CSS defaults. New designs
+// define extra roles here, before applying independent restaurant overrides.
+export function presetRoleDefaults(theme: VisualTheme): PaletteOverrides {
+  const { preset, paper, ink, accent, surface, line } = theme;
+  switch (preset) {
+    case "kanso":
+      return { headerBackground: paper, navigationText: ink, footerBackground: surface, footerText: ink, footerMutedText: theme.muted, cardBackground: surface, cardBorder: line };
+    case "forno":
+      return { headerBackground: surface, navigationText: ink, footerBackground: "#59251e", footerText: paper, footerMutedText: "#f4dbc3", buttonBackground: accent, buttonText: paper, cardBackground: surface };
+    case "distrito":
+      return { headerBackground: ink, navigationText: paper, footerBackground: ink, footerText: paper, cardBackground: surface, cardBorder: line, buttonBackground: ink, buttonText: paper };
+    case "taberna":
+      return { primary: "#503427", onPrimary: ink, headerBackground: surface, navigationText: ink, footerBackground: "#211914", footerText: ink, footerMutedText: theme.muted, buttonBackground: accent, buttonText: paper, buttonHoverText: paper, cardBackground: surface, cardBorder: line };
+    case "lagar":
+      return { headerBackground: "#503522", navigationText: paper, footerBackground: "#503522", footerText: paper, footerMutedText: "#ead4ad", cardBackground: surface, cardBorder: line, buttonBackground: accent, buttonText: paper };
+    case "atlantico":
+      return { headerBackground: ink, navigationText: paper, footerBackground: ink, footerText: paper, cardBackground: surface, cardBorder: line, buttonBackground: accent, buttonText: paper };
+    default:
+      return {};
+  }
+}
 export function effectivePalette(theme: VisualTheme): Record<PaletteKey, string> {
-  const values = theme.colors ?? {};
+  const values = { ...presetRoleDefaults(theme), ...theme.colors };
   const background = values.background ?? theme.paper;
   const text = values.text ?? theme.ink;
   const outline = theme.button === "outline";

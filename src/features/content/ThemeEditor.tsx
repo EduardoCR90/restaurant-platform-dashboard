@@ -12,6 +12,7 @@ import {
   optionLabels,
   type PaletteOverrides,
 } from '../../../shared/visual';
+import { PresetOptions, PresetPreview } from './PresetPicker';
 import { PaletteEditor } from './PaletteEditor';
 
 export function ThemeEditor({
@@ -73,15 +74,14 @@ export function ThemeEditor({
           onChange={(e) => preset(e.target.value)}
         >
           <option value="">Conservar identidad predeterminada</option>
-          <option value="elegant">Elegant · editorial y premium</option>
-          <option value="modern">Modern · contemporáneo y minimalista</option>
-          <option value="casual">Casual · informal y expresivo</option>
+          <PresetOptions />
         </select>
       </label>
       <p className="muted">
         Los cambios se guardan como borrador. La web cambiará solo después de publicar y completar
         su despliegue.
       </p>
+      {preview.preset && <PresetPreview preset={preview.preset} />}
       {data.preset ? (
         <div
           className="theme-preview"

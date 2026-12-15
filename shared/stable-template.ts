@@ -33,3 +33,11 @@ export function supportsSemanticPalette(version: string | undefined) {
     compareTemplateVersions(version, '0.10.0') >= 0
   );
 }
+
+export function supportsExtendedPresets(version: string | undefined) {
+  return (
+    !!version &&
+    templateVersion.safeParse(version).success &&
+    compareTemplateVersions(version, '0.11.0') >= 0
+  );
+}

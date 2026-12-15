@@ -1,5 +1,10 @@
+import { legacyPresetNames } from '../../../shared/visual.ts';
 import { restaurantAnalytics, runAnalyticsInBackground } from '../_shared/restaurant-analytics.ts';
-import { latestStableTemplate, supportsSemanticPalette } from '../../../shared/stable-template.ts';
+import {
+  latestStableTemplate,
+  supportsSemanticPalette,
+  supportsExtendedPresets,
+} from '../../../shared/stable-template.ts';
 import { initializeEditorialContent } from '../../../shared/editorial-seed.ts';
 import { managedEditorialStore } from '../_shared/managed-editorial-store.ts';
 import { seedImages } from '../_shared/editorial-seed-images.ts';
@@ -317,6 +322,15 @@ Deno.serve(
         throw new HttpError(
           409,
           'El template estable disponible aún no admite la personalización de colores.',
+        );
+      if (
+        input.payload.visual.preset &&
+        !legacyPresetNames.some((name) => name === input.payload.visual.preset) &&
+        !supportsExtendedPresets(template.version)
+      )
+        throw new HttpError(
+          409,
+          'El diseño seleccionado requiere el template v0.11.0 o posterior.',
         );
       const normalized = {
         ...input.payload,
