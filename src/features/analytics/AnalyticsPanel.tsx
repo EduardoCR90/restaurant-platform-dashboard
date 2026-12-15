@@ -341,12 +341,14 @@ export function AnalyticsPanel({ id, admin }: { id: string; admin: boolean }) {
   async function activate() {
     setBusy(true);
     try {
-      setValue(await configureAnalytics(id, timezone));
+      const next = await configureAnalytics(id, timezone);
+      setValue(next);
+      if (next.setup !== 'legal') setRevision((value) => value + 1);
     } catch {
       setValue({ state: 'temporary_error' });
+      setRevision((value) => value + 1);
     } finally {
       setBusy(false);
-      setRevision((value) => value + 1);
     }
   }
   const info = value && status[value.state];
@@ -398,7 +400,9 @@ export function AnalyticsPanel({ id, admin }: { id: string; admin: boolean }) {
                 ? 'Mostramos el último informe disponible mientras se recupera la conexión.'
                 : admin && value.setup === 'measurement_protocol'
                   ? 'Abre el flujo web en Google Analytics y revisa sus condiciones de recogida de datos. Si falta la credencial, crea un secreto de Measurement Protocol llamado CodeCanario private transport y pulsa Preparar o reanudar analítica. Conserva cualquier secreto que ya tenga ese nombre.'
-                  : info.description
+                  : admin && value.setup === 'legal'
+                    ? 'Pide al titular que revise y publique el aviso legal y las políticas de privacidad y cookies antes de preparar la medición. Después, vuelve a pulsar Preparar o reanudar analítica.'
+                    : info.description
             }
           />
         )
