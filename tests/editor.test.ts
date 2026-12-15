@@ -292,6 +292,47 @@ describe('Edición Sanity (API sustituida; nunca producción)', () => {
       _ref: 'cat',
     });
   });
+  it('guarda y publica un alérgeno sin cambiar el plato público antes de confirmar', async () => {
+    const f = fakeStore();
+    f.docs.set('cat', { _id: 'cat', _type: 'category', _rev: 'cat-rev', name: 'Postres' });
+    const document = {
+      name: 'Postre de ensayo',
+      description: 'Texto de ensayo',
+      price: 8,
+      category: { _type: 'reference', _ref: 'cat' },
+      allergens: [],
+      allergenCodes: [],
+      available: true,
+      featured: false,
+      order: 0,
+    };
+    f.docs.set('dish-test', { _id: 'dish-test', _type: 'dish', _rev: 'old', ...document });
+    const identity = { restaurantId, kind: 'dish', id: 'dish-test', publishedRev: 'old' };
+    const saved = (await executeContent(
+      {
+        ...identity,
+        action: 'save',
+        draftRev: null,
+        document: { ...document, allergenCodes: ['milk'], allergens: ['Detalle de ensayo'] },
+      },
+      f.deps,
+    )) as { draftRev: string };
+    expect(f.docs.get('dish-test')).toMatchObject({ allergenCodes: [], allergens: [] });
+    expect(f.docs.get('drafts.dish-test')).toMatchObject({
+      allergenCodes: ['milk'],
+      allergens: ['Detalle de ensayo'],
+    });
+
+    await executeContent({ ...identity, action: 'publish', draftRev: saved.draftRev }, f.deps);
+
+    expect(f.docs.get('dish-test')).toMatchObject({
+      name: document.name,
+      allergenCodes: ['milk'],
+      allergens: ['Detalle de ensayo'],
+    });
+    expect(f.docs.has('drafts.dish-test')).toBe(false);
+  });
+
   it('autorización del backend precede lectura/escritura/imagen; errores no producen writes', async () => {
     const f = fakeStore();
     const deps = {
