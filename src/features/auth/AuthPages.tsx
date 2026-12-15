@@ -81,6 +81,7 @@ export function AuthPage({ mode = 'login' }: { mode?: 'login' | 'reset' | 'updat
     <main className="auth-layout">
       <aside className="auth-story">
         <Link to="/login" className="brand">
+          <img className="brand-emblem" src="/codecanario.svg" width="32" height="32" alt="" />
           CodeCanario
         </Link>
         <div>

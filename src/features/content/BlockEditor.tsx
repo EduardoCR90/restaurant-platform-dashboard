@@ -1,44 +1,103 @@
+import { useEffect, useId, useRef, useState } from 'react';
 import { StatusBanner } from '../../components/StatusBanner';
-import { designBlockFields } from '../../../shared/editorial-permissions';
 import { blockNames, type JsonRecord } from '../../../shared/content';
 import { FormFields, move, type ReferenceOptions, asRecord } from './Fields';
-import { blockFields } from './fields';
-import { componentCatalog } from './componentCatalog';
+import { componentCatalog, componentFields } from './componentCatalog';
 import { ComponentGuideButton, ComponentLibrary } from './ComponentLibrary';
+
+type BlockType = (typeof blockNames)[number];
+
 export function BlockEditor({
   value,
   onChange,
   options,
   historical = false,
   visualEnabled = true,
-  manageDesign = false,
+  canEditBlocks = false,
 }: {
   historical?: boolean;
   visualEnabled?: boolean;
-  manageDesign?: boolean;
+  canEditBlocks?: boolean;
   value: unknown;
   onChange: (blocks: JsonRecord[]) => void;
   options: ReferenceOptions;
 }) {
   const blocks = Array.isArray(value) ? value.map(asRecord) : [];
+  const library = useRef<HTMLDetailsElement>(null);
+  const addedBlock = useRef<HTMLElement>(null);
+  const title = useId();
+  const [lastAdded, setLastAdded] = useState<{ key: string; label: string }>();
+  useEffect(() => {
+    if (lastAdded) addedBlock.current?.focus();
+  }, [lastAdded]);
+  const openLibrary = () => {
+    if (!library.current) return;
+    library.current.open = true;
+    library.current.querySelector<HTMLInputElement>('input')?.focus();
+  };
+  const add = (type: BlockType) => {
+    if (
+      historical &&
+      !blocks.length &&
+      !window.confirm(
+        'Al publicar, los nuevos bloques sustituirán las secciones originales de esta página. El contenido original se conservará. Para recuperarlo, quita todos los bloques y vuelve a publicar. ¿Añadir el primer componente?',
+      )
+    )
+      return;
+    const key = crypto.randomUUID();
+    onChange([
+      ...blocks,
+      {
+        _key: key,
+        _type: type,
+        ...(visualEnabled ? { enabled: true } : { variant: 'editorial' }),
+        ...(type === 'divider' ? { spacing: 'medium', line: true } : {}),
+      },
+    ]);
+    setLastAdded({ key, label: componentCatalog[type].label });
+  };
+
   return (
-    <section className="block-editor">
-      <p className="eyebrow">Composición de página</p>
-      <h2>Bloques de contenido</h2>
-      <p className="muted">
-        Una lista vacía conserva la composición predefinida, si existe. Los bloques con variante
-        propia la conservan; selecciona Heredar para usar el preset.
-      </p>
+    <section className="block-editor" aria-labelledby={title}>
+      <div className="block-editor-heading">
+        <h2 id={title}>Bloques de contenido</h2>
+        {(historical || blocks.length > 0) && (
+          <span className="composition-label">
+            {blocks.length ? 'Composición personalizada' : 'Composición original'}
+          </span>
+        )}
+      </div>
+      {!blocks.length && (
+        <div className="block-editor-empty">
+          <p>
+            {historical
+              ? 'La página utiliza sus secciones originales. Si añades bloques, solo sustituirán esas secciones cuando publiques. Puedes volver a la composición original quitando todos los bloques.'
+              : 'Esta página todavía no tiene bloques. Abre la biblioteca para elegir el primer componente.'}
+          </p>
+          {canEditBlocks && (
+            <button type="button" className="primary" onClick={openLibrary}>
+              Añadir componente
+            </button>
+          )}
+        </div>
+      )}
+      {historical && blocks.length > 0 && (
+        <p className="muted">
+          Las secciones originales siguen guardadas. Si quitas todos los bloques y publicas, se
+          volverán a mostrar.
+        </p>
+      )}
       {blocks.map((block, i) => {
-        const name = block._type as (typeof blockNames)[number];
+        const name = block._type as BlockType;
+        const component = componentCatalog[name];
         return (
           <details className="block-panel" key={String(block._key)} open>
-            <summary>
-              {i + 1}. {String(block.title || componentCatalog[name]?.label || name)}{' '}
-              {block.enabled === false && '· Oculto'}
+            <summary ref={block._key === lastAdded?.key ? addedBlock : undefined}>
+              {i + 1}. {String(block.title || component?.label || name)}
+              {block.enabled === false && <span className="block-visibility">Oculto</span>}
             </summary>
             <div className="array-tools">
-              {componentCatalog[name] && <ComponentGuideButton type={name} />}
+              {component && <ComponentGuideButton type={name} />}
               {visualEnabled && (
                 <button
                   type="button"
@@ -67,13 +126,17 @@ export function BlockEditor({
               >
                 Bajar bloque {i + 1}
               </button>
-              {manageDesign && (
+              {canEditBlocks && (
                 <button
                   type="button"
                   onClick={() => {
+                    const restoreNote =
+                      historical && blocks.length === 1
+                        ? ' Al publicar se recuperará la composición original.'
+                        : '';
                     if (
                       window.confirm(
-                        `¿Quitar este bloque de la composición? Se conservarán sus imágenes.${historical && blocks.length === 1 ? ' La lista vacía recuperará la composición predefinida.' : ''}`,
+                        `¿Quitar este bloque de la composición? Se conservarán sus imágenes.${restoreNote}`,
                       )
                     )
                       onChange(blocks.filter((_, n) => n !== i));
@@ -83,41 +146,10 @@ export function BlockEditor({
                 </button>
               )}
             </div>
-            {blockFields[name] ? (
+            {component ? (
               <FormFields
                 path={['blocks', i]}
-                definitions={[
-                  ...blockFields[name].filter(
-                    (field) =>
-                      manageDesign ||
-                      !designBlockFields.includes(field.name as (typeof designBlockFields)[number]),
-                  ),
-                  ...(manageDesign && componentCatalog[name].variantOptions.length
-                    ? [
-                        {
-                          name: 'variant',
-                          label: 'Presentación',
-                          type: 'select',
-                          options: visualEnabled
-                            ? componentCatalog[name].variantOptions
-                            : ['editorial', 'compact'],
-                          optionLabels: componentCatalog[name].labels,
-                          allowInherit: true,
-                        } as const,
-                      ]
-                    : []),
-                  ...(manageDesign && componentCatalog[name].alignment
-                    ? [
-                        {
-                          name: 'alignment',
-                          label: 'Alineación',
-                          type: 'select',
-                          options: ['left', 'center'],
-                          optionLabels: { left: 'Izquierda', center: 'Centro' },
-                        } as const,
-                      ]
-                    : []),
-                ]}
+                definitions={componentFields(name, canEditBlocks, visualEnabled)}
                 value={block}
                 onChange={(next) => onChange(blocks.map((old, n) => (n === i ? next : old)))}
                 options={options}
@@ -125,34 +157,22 @@ export function BlockEditor({
             ) : (
               <StatusBanner
                 tone="pending"
-                title="Bloque desconocido. No se eliminará automáticamente."
+                title="Bloque desconocido. Se conserva hasta que decidas quitarlo."
               />
             )}
           </details>
         );
       })}
-      {manageDesign && (
+      {canEditBlocks && (
         <ComponentLibrary
-          add={(type) => {
-            if (
-              historical &&
-              !blocks.length &&
-              !window.confirm(
-                'Añadir bloques sustituye la composición predefinida al publicar. ¿Continuar?',
-              )
-            )
-              return;
-            onChange([
-              ...blocks,
-              {
-                _key: crypto.randomUUID(),
-                _type: type,
-                ...(visualEnabled ? { enabled: true } : { variant: 'editorial' }),
-                alignment: 'left',
-                ...(type === 'divider' ? { spacing: 'medium', line: true } : {}),
-              },
-            ]);
-          }}
+          add={add}
+          library={library}
+          atLimit={blocks.length >= 100}
+          feedback={
+            lastAdded && blocks.some((block) => block._key === lastAdded.key)
+              ? `${lastAdded.label} se añadió al editor. Guarda el borrador cuando esté listo.`
+              : ''
+          }
         />
       )}
     </section>

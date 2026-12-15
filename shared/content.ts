@@ -188,6 +188,8 @@ export const blockSchema = z.discriminatedUnion('_type', [
     endsAt: z.iso.datetime({ offset: true }).optional(),
   }),
 ]);
+export const originalCompositionSlugs = new Set(['inicio', 'carta', 'restaurante', 'reservas']);
+
 export const blockNames = [
   'hero',
   'richText',
@@ -629,7 +631,12 @@ export const contentRequest = z.discriminatedUnion('action', [
 ]);
 export type ContentRequest = z.infer<typeof contentRequest>;
 export type Snapshot = {
-  permissions?: { contractVersion: 1; manageDesign: boolean; designDraft: boolean };
+  permissions?: {
+    contractVersion: 1;
+    manageDesign: boolean;
+    designDraft: boolean;
+    editPageBlocks?: true;
+  };
   visualContractVersion?: 2;
   id: string;
   kind: Kind;
@@ -652,7 +659,12 @@ export type ContentItem = {
 
 export const snapshotSchema = z.object({
   permissions: z
-    .object({ contractVersion: z.literal(1), manageDesign: z.boolean(), designDraft: z.boolean() })
+    .object({
+      contractVersion: z.literal(1),
+      manageDesign: z.boolean(),
+      designDraft: z.boolean(),
+      editPageBlocks: z.literal(true).optional(),
+    })
     .optional(),
   visualContractVersion: z.literal(2).optional(),
   publicationId: z.uuid().optional(),

@@ -984,7 +984,7 @@ describe('temas y composición: contrato visual 2', () => {
   });
 });
 
-describe('Final SaaS editorial/design authorization (no remote writes)', () => {
+describe('Page composition and global design authorization (no remote writes)', () => {
   const blocks = [
     { _key: 'a', _type: 'hero', title: 'Editorial', variant: 'split', alignment: 'left' },
     { _key: 'b', _type: 'divider', spacing: 'large', line: true },
@@ -1039,84 +1039,190 @@ describe('Final SaaS editorial/design authorization (no remote writes)', () => {
     );
     expect(f.docs.get('p')?.title).toBe('Client text');
   });
-  it.each(['variant', 'alignment', 'position', 'width', 'spacing', 'line'])(
-    'client cannot forge visual field %s',
-    async (field) => {
-      const f = clientFixture();
-      await expect(
-        executeContent(
-          save({
-            ...page,
-            blocks: [{ ...blocks[0], [field]: field === 'line' ? false : 'compact' }, blocks[1]],
-          }),
-          f.deps,
-        ),
-      ).rejects.toMatchObject({ status: 403 });
-      expect(f.mutate).not.toHaveBeenCalled();
-    },
-  );
-  it.each(['remove', 'insert', 'type'])(
-    'client cannot change block structure: %s',
-    async (action) => {
-      const f = clientFixture();
-      const next =
-        action === 'remove'
-          ? []
-          : action === 'insert'
-            ? [...blocks, { _key: 'c', _type: 'divider' }]
-            : [{ ...blocks[0], _type: 'cta' }, blocks[1]];
-      await expect(executeContent(save({ ...page, blocks: next }), f.deps)).rejects.toMatchObject({
-        status: 403,
-      });
-      expect(f.mutate).not.toHaveBeenCalled();
-    },
-  );
-  it('client cannot create a designed page or grant itself design capability', async () => {
+  it('owner can create a page with blocks, configure them and publish only after saving', async () => {
     const f = clientFixture();
+    const document = {
+      ...page,
+      slug: { current: 'nueva-carta' },
+      blocks: [{ ...blocks[0], title: '', injection: 'ignored' }, blocks[1]],
+    };
+    const request = { restaurantId, kind: 'page', id: 'generated-by-sanity' };
+    const created = await executeContent({ ...request, action: 'create', document }, f.deps);
+    expect(created).toMatchObject({
+      permissions: { manageDesign: false, editPageBlocks: true, designDraft: false },
+      publishedRev: null,
+    });
+    const revisions = () => ({
+      publishedRev: f.docs.get(request.id)?._rev ?? null,
+      draftRev: f.docs.get(`drafts.${request.id}`)?._rev ?? null,
+    });
     await expect(
+      executeContent({ ...request, action: 'publish', ...revisions() }, f.deps),
+    ).rejects.toMatchObject({
+      issues: [expect.objectContaining({ path: ['blocks', 0, 'title'] })],
+    });
+    expect(f.docs.has(request.id)).toBe(false);
+    await executeContent(
+      {
+        ...request,
+        action: 'save',
+        visualContractVersion: 2,
+        ...revisions(),
+        document: { ...document, blocks: [{ ...blocks[0], variant: 'cover' }, blocks[1]] },
+      },
+      f.deps,
+    );
+    expect(f.docs.has(request.id)).toBe(false);
+    await executeContent({ ...request, action: 'publish', ...revisions() }, f.deps);
+    const opened = await executeContent({ ...request, action: 'get' }, f.deps);
+    expect(opened).toMatchObject({
+      draftRev: null,
+      document: { blocks: [{ variant: 'cover', title: 'Editorial' }, { spacing: 'large' }] },
+    });
+    expect((f.docs.get(request.id)?.blocks as Record<string, unknown>[])[0]).not.toHaveProperty(
+      'injection',
+    );
+  });
+
+  it('owner can remove, reorder and insert valid blocks in an existing page', async () => {
+    const f = clientFixture();
+    const third = { _key: 'c', _type: 'notice', text: 'Horario de ensayo' };
+    const original = { ...f.docs.get('p')!, blocks: [blocks[0], blocks[1], third] };
+    f.docs.set('p', original);
+    const next = [
+      third,
+      { ...blocks[0], alignment: 'center' },
+      { _type: 'faq', _key: 'd', items: [{ _key: 'e', question: '¿Abierto?', answer: 'Sí.' }] },
+    ];
+    await executeContent(save({ ...page, blocks: next }), f.deps);
+    expect(f.docs.get('p')).toEqual(original);
+    await executeContent(
+      {
+        restaurantId,
+        kind: 'page',
+        id: 'p',
+        action: 'publish',
+        publishedRev: 'pub',
+        draftRev: f.docs.get('drafts.p')?._rev,
+      },
+      f.deps,
+    );
+    expect(f.docs.get('p')?.blocks).toEqual(next);
+    await expect(
+      executeContent({ restaurantId, kind: 'page', id: 'p', action: 'get' }, f.deps),
+    ).resolves.toMatchObject({ document: { blocks: next } });
+  });
+
+  it('restores original sections after removing custom blocks, preserving the original in both versions', async () => {
+    const f = clientFixture();
+    const document = { ...page, slug: { current: 'inicio' }, intro: 'Original' };
+    const composition = { hero: { caption: 'Original caption' }, sections: { featured: false } };
+    f.docs.set('p', { ...document, composition, _id: 'p', _type: 'page', _rev: 'pub' });
+    const publish = () =>
       executeContent(
         {
           restaurantId,
-          action: 'create',
           kind: 'page',
-          manageDesign: true,
-          permissions: { manageDesign: true },
-          document: { ...page, blocks },
+          id: 'p',
+          action: 'publish',
+          publishedRev: f.docs.get('p')?._rev,
+          draftRev: f.docs.get('drafts.p')?._rev,
+        },
+        f.deps,
+      );
+    await executeContent(save({ ...document, blocks }), f.deps);
+    expect(f.docs.get('p')?.blocks).toEqual([]);
+    expect(f.docs.get('drafts.p')?.composition).toEqual(composition);
+    await publish();
+    expect(f.docs.get('p')).toMatchObject({ composition, blocks, intro: 'Original' });
+    await executeContent(
+      {
+        ...save(document),
+        publishedRev: f.docs.get('p')?._rev,
+      },
+      f.deps,
+    );
+    await publish();
+    expect(f.docs.get('p')).toMatchObject({ composition, blocks: [], intro: 'Original' });
+  });
+
+  it('preserves server-owned block metadata and rejects using the same key for another type', async () => {
+    const f = clientFixture();
+    f.docs.get('p')!.blocks = [{ ...blocks[0], serverMetadata: 'keep' }, blocks[1]];
+    const revised = [{ ...blocks[0], title: 'Changed', serverMetadata: 'injected' }, blocks[1]];
+    await executeContent(save({ ...page, blocks: revised }), f.deps);
+    expect(f.docs.get('drafts.p')?.blocks).toMatchObject([{ serverMetadata: 'keep' }, blocks[1]]);
+    await expect(
+      executeContent(
+        {
+          ...save({ ...page, blocks: [{ _key: 'a', _type: 'divider' }] }),
+          draftRev: f.docs.get('drafts.p')?._rev,
         },
         f.deps,
       ),
-    ).rejects.toMatchObject({ status: 403 });
+    ).rejects.toMatchObject({ status: 422 });
+  });
+
+  it.each([
+    { _key: 'c', _type: 'hero', variant: 'unreleased' },
+    { _key: 'c', _type: 'global-preset', variant: 'split' },
+  ])('cannot introduce arbitrary types or variants (%o)', async (block) => {
+    const f = clientFixture();
+    await expect(executeContent(save({ ...page, blocks: [block] }), f.deps)).rejects.toThrow();
     expect(f.mutate).not.toHaveBeenCalled();
   });
+
   it.each(['publish', 'restore', 'discard'])(
-    'client cannot %s a privileged design draft',
+    'client cannot %s a draft changing global branding',
     async (action) => {
       const f = clientFixture();
-      if (action === 'restore') f.docs.get('p')!.status = 'hidden';
-      f.docs.set('drafts.p', {
-        ...f.docs.get('p')!,
-        _id: 'drafts.p',
+      const published = {
+        _id: 'restaurant-settings',
+        _type: 'settings',
+        _rev: 'pub',
+        theme: { preset: 'modern' },
+      };
+      f.docs.set(published._id, published);
+      f.docs.set('drafts.restaurant-settings', {
+        ...published,
+        _id: 'drafts.restaurant-settings',
         _rev: 'draft',
-        blocks: [{ ...blocks[0], variant: 'cover' }, blocks[1]],
+        theme: { preset: 'casual' },
       });
+      // Restore checks withdrawal status first; the existing settings singleton
+      // cannot be withdrawn. Publish and discard must still reject the draft.
       await expect(
         executeContent(
-          { restaurantId, action, kind: 'page', id: 'p', publishedRev: 'pub', draftRev: 'draft' },
+          {
+            restaurantId,
+            action,
+            kind: 'settings',
+            id: 'restaurant-settings',
+            publishedRev: 'pub',
+            draftRev: 'draft',
+          },
           f.deps,
         ),
-      ).rejects.toMatchObject({ status: 403 });
+      ).rejects.toMatchObject({ status: action === 'restore' ? 422 : 403 });
       expect(f.mutate).not.toHaveBeenCalled();
     },
   );
-  it('design capability is fail-closed, and tenant authorization precedes capability lookup', async () => {
+
+  it('tenant authorization precedes capability lookup and any content mutation', async () => {
     const f = clientFixture();
-    await expect(
-      executeContent(save({ ...page, blocks: [] }), { authorize: async () => f.store }),
-    ).rejects.toMatchObject({ status: 403 });
     f.deps.authorize.mockRejectedValue(new HttpError(403, 'Wrong tenant'));
-    await expect(executeContent(save({ ...page, blocks }), f.deps)).rejects.toMatchObject({
-      status: 403,
-    });
+    for (const action of ['create', 'save', 'publish'] as const) {
+      await expect(
+        executeContent(
+          {
+            ...save({ ...page, blocks }),
+            action,
+            ...(action === 'publish' ? { draftRev: 'draft' } : {}),
+          },
+          f.deps,
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+    }
     expect(f.deps.canManageDesign).not.toHaveBeenCalled();
     expect(f.mutate).not.toHaveBeenCalled();
   });
@@ -1127,7 +1233,9 @@ describe('Final SaaS editorial/design authorization (no remote writes)', () => {
       save({ ...page, blocks: [{ ...blocks[0], variant: 'cover' }, blocks[1]] }),
       f.deps,
     );
-    expect(result).toMatchObject({ permissions: { manageDesign: true, designDraft: true } });
+    expect(result).toMatchObject({
+      permissions: { manageDesign: true, editPageBlocks: true, designDraft: false },
+    });
   });
   it.each(['theme', 'logo'])('client cannot replace or unset global branding %s', async (field) => {
     const f = clientFixture();

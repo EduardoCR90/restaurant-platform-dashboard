@@ -4,6 +4,7 @@ import { StatusBanner } from '../../components/StatusBanner';
 import { ActionFeedback } from '../../components/ActionFeedback';
 import { EditorialIssues, fieldIssues, revealFirstEditorialError } from './EditorialValidation';
 import { EditorialForm } from './EditorialForm';
+import { ComponentDocsBanner } from './ComponentLibrary';
 import { HistoricalSections } from './HistoricalSections';
 import { PublicationStatus } from '../publications/PublicationStatus';
 import { useUnsavedChanges } from '../../app/UnsavedChanges';
@@ -11,6 +12,7 @@ import { canWithdraw, editorialState, editorialLabels } from '../../../shared/ed
 import { useEffect, useState, useRef, useCallback, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useLocation } from 'react-router-dom';
 import {
+  originalCompositionSlugs,
   kindSchema,
   singletonIds,
   validateContent,
@@ -732,21 +734,18 @@ export function ContentEditor() {
                   {kind === 'page' && (
                     <details className="editor-group">
                       <summary>Bloques y composición de la página</summary>
-                      <p>
-                        Editar un bloque cambia sus textos e imágenes. Añadir bloques a una página
-                        de diseño original sustituye esa composición al publicar.
-                      </p>
-                      <Link to="/documentacion-componentes">Guía visual de componentes</Link>
+                      <ComponentDocsBanner />
                       {snapshot?.visualContractVersion === 2 && (
                         <HistoricalSections document={document} onChange={change} />
                       )}
                       <BlockEditor
-                        manageDesign={
-                          ctx.data?.admin === true &&
-                          (id === 'new' || snapshot?.permissions?.manageDesign === true)
+                        canEditBlocks={
+                          id === 'new' ||
+                          snapshot?.permissions?.editPageBlocks === true ||
+                          snapshot?.permissions?.manageDesign === true
                         }
-                        visualEnabled={snapshot?.visualContractVersion === 2}
-                        historical={['inicio', 'carta', 'restaurante', 'reservas'].includes(
+                        visualEnabled={id === 'new' || snapshot?.visualContractVersion === 2}
+                        historical={originalCompositionSlugs.has(
                           String((document.slug as { current?: string })?.current),
                         )}
                         value={document.blocks}

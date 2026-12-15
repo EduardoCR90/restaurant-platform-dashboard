@@ -4,14 +4,14 @@
 
 El navegador es un cliente no fiable. IDs, rutas, selectores, flags, preferencias locales y campos de Sanity no conceden acceso. La publishable key es pública. Ninguna clave administrativa forma parte del build.
 
-| Identidad             | Alcance                                                                                                                 |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Sin sesión            | Login/recuperación; sin tablas privadas ni RPC editorial                                                                |
-| Perfil suspendido     | Sin perfil privado, restaurantes ni autorización editorial                                                              |
-| Sin membresía         | Perfil propio, sin datos de restaurante                                                                                 |
-| Staff activo          | Lectura del restaurante activo y sus módulos; sin edición editorial, roles o contratación                               |
-| Owner/manager activo  | Contenido si módulo contratado y activo; nombre del restaurante; orden/visibilidad, sin diseño ni activación de módulos |
-| Platform admin activo | Administración global mediante backend; contenido solo con restaurante activo y módulo concedido/activo                 |
+| Identidad             | Alcance                                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------------- |
+| Sin sesión            | Login/recuperación; sin tablas privadas ni RPC editorial                                                |
+| Perfil suspendido     | Sin perfil privado, restaurantes ni autorización editorial                                              |
+| Sin membresía         | Perfil propio, sin datos de restaurante                                                                 |
+| Staff activo          | Lectura del restaurante activo y sus módulos; sin edición editorial, roles o contratación               |
+| Owner/manager activo  | Contenido y composición de páginas propias con módulo contratado y activo; nombre del restaurante       |
+| Platform admin activo | Administración global mediante backend; contenido solo con restaurante activo y módulo concedido/activo |
 
 No hay una política permisiva global para simplificar el desarrollo. No se usan metadatos JWT/user_metadata como autoridad comercial. platform_admin está en app_private, separado de membresías.
 
@@ -31,6 +31,7 @@ Un usuario puede actualizar su display_name, un owner/manager el name de su rest
 
 - Verificación Auth en cada petición Edge y autorización PostgreSQL fresca, con sesión del usuario.
 - Integración exclusiva por proyecto/dataset; el token se resuelve por integration.id en backend. Toda escritura HTTP y subida de assets exige staging, la tupla exacta de Salitre configurada, o una credencial cifrada aprovisionada cuya evidencia coincide con restaurante/integración/proyecto/production. Véanse [la política de Salitre](salitre-production.md) y el [aprovisionamiento](sanity-provisioning.md). No hay booleano global ni bypass de administrador.
+- La [composición de páginas](component-editor.md) y sus variantes locales se validan en el editor y en la Edge Function después de verificar el tenant. La identidad, el preset global y los módulos siguen reservados a Super Admin.
 - Tipos/operaciones permitidos cerrados. No acepta GROQ, endpoints o mutaciones arbitrarias del cliente.
 - Validación Zod y de referencias contra el dataset autorizado. No referencias a borradores ni a documentos de otro tipo.
 - Borradores primero. Guardar no modifica la publicación. Publicar comprueba dos revisiones y usa una transacción; conflicto 409 exige recargar/revisar, sin reintentos de escritura.

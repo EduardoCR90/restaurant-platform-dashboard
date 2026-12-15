@@ -2,21 +2,21 @@
 
 ## Roles
 
-| Operación                                                            | Super Admin activo                              | Admin cliente (owner/manager)                              |
-| -------------------------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------- |
-| Crear restaurantes, asignar usuarios/integraciones                   | Sí, backend administrativo                      | No                                                         |
-| Seleccionar template y versión aprobada                              | Sí, control optimista/auditado                  | Solo consulta                                              |
-| Diseño global, logo, preset, branding, variantes y layout de bloques | Sí, tras autorización editorial del restaurante | No                                                         |
-| Crear/quitar/cambiar tipo de bloques                                 | Sí                                              | No                                                         |
-| Contenidos, platos, precios, categorías, SEO, imágenes editoriales   | Sí                                              | Sí, con membresía, módulo y restaurante activos            |
-| Ordenar u ocultar/mostrar bloques y secciones existentes             | Sí                                              | Sí                                                         |
-| Guardar, publicar, retirar, recuperar o descartar contenido          | Sí                                              | Sí, si no publica/descarta cambios de diseño privilegiados |
-| Conceder o activar módulos operativos                                | Sí, backend y RPC auditada                      | Solo consulta                                              |
-| Consultar publicación, despliegue y versión instalada                | Sí                                              | Sí, de su restaurante                                      |
+| Operación                                                          | Super Admin activo                              | Admin cliente (owner/manager)                              |
+| ------------------------------------------------------------------ | ----------------------------------------------- | ---------------------------------------------------------- |
+| Crear restaurantes, asignar usuarios/integraciones                 | Sí, backend administrativo                      | No                                                         |
+| Seleccionar template y versión aprobada                            | Sí, control optimista/auditado                  | Solo consulta                                              |
+| Diseño global, logo, preset y branding                             | Sí, tras autorización editorial del restaurante | No                                                         |
+| Añadir o quitar bloques y elegir variantes locales                 | Sí                                              | Sí, en sus páginas autorizadas                             |
+| Contenidos, platos, precios, categorías, SEO, imágenes editoriales | Sí                                              | Sí, con membresía, módulo y restaurante activos            |
+| Ordenar u ocultar/mostrar bloques y secciones existentes           | Sí                                              | Sí                                                         |
+| Guardar, publicar, retirar, recuperar o descartar contenido        | Sí                                              | Sí, si no publica/descarta cambios de diseño privilegiados |
+| Conceder o activar módulos operativos                              | Sí, backend y RPC auditada                      | Solo consulta                                              |
+| Consultar publicación, despliegue y versión instalada              | Sí                                              | Sí, de su restaurante                                      |
 
 `restaurant_owner` y `restaurant_manager` se conservan como roles de Admin cliente; no se renombran ni se elevan. Super Admin sigue exclusivamente en `app_private.platform_administrators` con perfil activo. La UI es orientativa: Edge vuelve a autenticar y autorizar cada operación. No se utilizan metadatos JWT, preferencias CMS ni flags del cliente como autoridad.
 
-El servicio editorial compara tema/logo y la estructura/propiedades visuales de cada bloque con el documento de servidor. El orden y `enabled` no son diseño. Para guardar se contrasta el borrador actual; para publicar, recuperar o descartar, se comprueban las diferencias privilegiadas con la publicación. No se puede publicar indirectamente un cambio visual hecho por otro editor. Los campos que el cliente no ve se conservan, no se borran por ocultar controles. Los textos y enlaces de las composiciones históricas siguen siendo editoriales; su estructura original no se convierte ni reordena como un layout nuevo.
+El servicio editorial compara tema y logo globales con el documento de servidor. Para guardar se contrasta el borrador actual. Para publicar o descartar, se comprueban las diferencias privilegiadas con la publicación. Un cliente no puede publicar un cambio global que haya hecho otro editor. La [composición de páginas](component-editor.md) pertenece al ámbito editorial. La transición a bloques conserva la composición original para poder recuperarla.
 
 La migración `202611010001_template_governance.sql` revoca la actualización REST directa de `restaurant_modules.enabled` y cierra su antigua política. Solo la RPC `admin_website_configure` de service_role puede activarlos, después de validar de nuevo el actor Super Admin y la contratación. No cambia ninguno de los valores existentes, membresías, integraciones o documentos.
 
@@ -49,4 +49,4 @@ No hay ejecutor, creación de recursos o cambios DNS en fase 5. El futuro aprovi
 
 ## Validación y límites
 
-Tests de servicio: manipulación de theme/logo/layout/alignment/spacing, bloques nuevos/eliminados/retype, publicación/restauración/descarte de drafts privilegiados, cliente sin capability, permisos de tenant y controles Super Admin. PostgreSQL PGlite ejecuta las migraciones reales: módulos/roles suspendidos, catálogo inmutable, revisión optimista, RLS y registro exclusivo de builds exitosas, replays y callbacks antiguos. E2E usa una API local de ensayo con ambos roles; no publica documentos reales. La comprobación final remota usa lectura de revisiones, páginas públicas y bloqueo 401, sin cambiar contenido para probar.
+Tests de servicio: protección del theme y logo globales, validación de la composición editorial y de sus variantes locales, borradores globales privilegiados, aislamiento de tenant y controles Super Admin. PostgreSQL PGlite ejecuta las migraciones reales: módulos/roles suspendidos, catálogo inmutable, revisión optimista, RLS y registro exclusivo de builds exitosas, replays y callbacks antiguos. E2E usa una API local de ensayo con ambos roles; no publica documentos reales. La comprobación final remota usa lectura de revisiones, páginas públicas y bloqueo 401, sin cambiar contenido para probar.

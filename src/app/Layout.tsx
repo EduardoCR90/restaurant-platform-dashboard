@@ -103,6 +103,7 @@ export function Layout() {
       </a>
       <aside className="sidebar">
         <NavLink className="brand" to="/">
+          <img className="brand-emblem" src="/codecanario.svg" width="32" height="32" alt="" />
           CodeCanario
         </NavLink>
         {navigation('desktop')}
@@ -124,6 +125,7 @@ export function Layout() {
               setMenuOpen(true);
             }}
           >
+            <img className="brand-emblem" src="/codecanario.svg" width="24" height="24" alt="" />
             Menú
           </button>
           {!administration && (
