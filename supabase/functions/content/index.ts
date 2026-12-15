@@ -8,6 +8,7 @@ import {
 import { authenticate } from '../_shared/auth.ts';
 import { resolveContentIntegration } from '../_shared/content-authorization.ts';
 import { handler, limitedJson } from '../_shared/http.ts';
+import { presetNames } from '../../../shared/visual.ts';
 import { contentRequest } from '../../../shared/content.ts';
 import { observePublication } from '../../../shared/publication-mutation.ts';
 import { publicationAdmin, publicationJournal } from '../_shared/publications.ts';
@@ -226,6 +227,34 @@ Deno.serve(
         });
       });
     } else result = await executeContent(input, dependencies);
+    if (
+      'kind' in input &&
+      input.kind === 'settings' &&
+      ['get', 'save', 'publish', 'discard'].includes(input.action) &&
+      (await dependencies.canManageDesign?.(input.restaurantId))
+    ) {
+      const row = await admin
+        .from('restaurant_provisioning_jobs')
+        .select('visual')
+        .eq('restaurant_id', input.restaurantId)
+        .eq('status', 'succeeded')
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const preset = row.data?.visual?.preset;
+      const meta = {
+        semanticPalette: true,
+        ...(presetNames.some((name) => name === preset) ? { provisionedPreset: preset } : {}),
+      };
+      const document = result as Record<string, unknown>;
+      result =
+        input.action === 'discard'
+          ? {
+              ...document,
+              snapshot: document.snapshot ? { ...Object(document.snapshot), ...meta } : null,
+            }
+          : { ...document, ...meta };
+    }
     return publicationId ? { ...(result as Record<string, unknown>), publicationId } : result;
   }),
 );

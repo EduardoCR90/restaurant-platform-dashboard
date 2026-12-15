@@ -1,12 +1,15 @@
 import { AccessDenied } from '../../components/AccessDenied';
 import { WebsiteVersions } from './WebsiteVersions';
 import { CanaryShowcaseImport } from './CanaryShowcaseImport';
-import { useState, type FormEvent } from 'react';
+import { lazy, Suspense, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useRestaurant } from '../restaurants/RestaurantProvider';
 import { useAuth } from '../auth/AuthProvider';
 import { updateName, updateProfile, supabase, type Restaurant } from '../../services/platform';
-import { Feedback } from '../../components/Feedback';
+import { Feedback, Loading } from '../../components/Feedback';
+const AppearanceEditor = lazy(() =>
+  import('../content/ContentPages').then(({ ContentEditor }) => ({ default: ContentEditor })),
+);
 export { AdminPage } from './AdminPage';
 export function SettingsPage() {
   const ctx = useRestaurant();
@@ -27,6 +30,7 @@ function TechnicalSettings({
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const allowed = restaurant?.status === 'active';
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -54,6 +58,25 @@ function TechnicalSettings({
             contenido.
           </p>
           <WebsiteVersions target={restaurant.id} />
+          <details
+            className="editor-group"
+            onToggle={(event) => {
+              if (event.currentTarget.open) setAppearanceOpen(true);
+            }}
+          >
+            <summary>Personalización visual</summary>
+            {appearanceOpen && (
+              <>
+                <p>
+                  La paleta se guarda en el borrador de Datos y horarios. Para mostrarla en la web,
+                  publica con el template v0.10.0 o posterior.
+                </p>
+                <Suspense fallback={<Loading />}>
+                  <AppearanceEditor key={restaurant.id} appearanceTarget={restaurant} />
+                </Suspense>
+              </>
+            )}
+          </details>
           {restaurant.slug === 'canaryburger' && <CanaryShowcaseImport />}
           <form className="narrow-form" onSubmit={submit}>
             <label>

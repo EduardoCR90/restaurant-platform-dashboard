@@ -6,6 +6,9 @@ on:
       content_only:
         type: boolean
         default: false
+      deploy_provisioning:
+        type: boolean
+        default: false
       deploy_analytics:
         type: boolean
         default: false
@@ -76,12 +79,12 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: supabase functions deploy sanity-provisioning --project-ref wanrzgumoamryuybmopa --use-api --no-verify-jwt --import-map supabase/functions/deno.json
       - name: Deploy Astro provisioning only
-        if: inputs.content_only != true
+        if: inputs.content_only != true || inputs.deploy_provisioning == true
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: supabase functions deploy astro-provisioning --project-ref wanrzgumoamryuybmopa --use-api --no-verify-jwt --import-map supabase/functions/deno.json
       - name: Deploy complete restaurant provisioning only
-        if: inputs.content_only != true
+        if: inputs.content_only != true || inputs.deploy_provisioning == true
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: supabase functions deploy restaurant-provisioning --project-ref wanrzgumoamryuybmopa --use-api --no-verify-jwt --import-map supabase/functions/deno.json

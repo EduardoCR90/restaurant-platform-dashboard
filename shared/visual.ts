@@ -80,6 +80,57 @@ export const sectionFlagsSchema = z.object({
     .optional(),
 });
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Usa un color #RRGGBB");
+// These are sparse, independent Sanity overrides. The renderer keeps contextual
+// fallbacks (for example transparent cards and outline buttons) for older sites.
+export const paletteFields = {
+  background: ["Superficies", "Fondo general", "Lienzo de las páginas."],
+  text: ["Superficies", "Texto principal", "Titulares y texto sobre el fondo general."],
+  mutedText: ["Superficies", "Texto secundario", "Descripciones, pies y detalles."],
+  primary: ["Superficies", "Color principal", "Franjas destacadas, etiquetas e interfaz principal."],
+  secondary: ["Superficies", "Color secundario · fondo alternativo", "Superficies de apoyo y fondos secundarios."],
+  onPrimary: ["Superficies", "Texto sobre el color principal", "Texto en franjas y etiquetas destacadas."],
+  accent: ["Superficies", "Acento", "Énfasis, detalles y selección de texto."],
+  link: ["Superficies", "Enlaces", "Enlaces del contenido, la navegación y el pie."],
+  linkHover: ["Superficies", "Enlaces al pasar el puntero", "Color de los enlaces al interactuar."],
+  separator: ["Superficies", "Separadores", "Líneas entre secciones."],
+  focus: ["Superficies", "Foco de teclado", "Contorno al navegar con el teclado."],
+  cardBackground: ["Tarjetas", "Fondo de tarjetas", "Fondo de tarjetas y platos en cuadrícula."],
+  cardBorder: ["Tarjetas", "Borde de tarjetas", "Líneas y bordes de las tarjetas."],
+  buttonBackground: ["Botones", "Botón principal · fondo", "Relleno del botón principal."],
+  buttonText: ["Botones", "Botón principal · texto", "Etiqueta e icono."],
+  buttonBorder: ["Botones", "Botón principal · borde", "Contorno del botón."],
+  buttonHoverBackground: ["Botones", "Botón principal al interactuar · fondo", "Relleno al pasar el puntero."],
+  buttonHoverText: ["Botones", "Botón principal al interactuar · texto", "Etiqueta al pasar el puntero."],
+  secondaryButtonBackground: ["Botones", "Botón secundario · fondo", "Relleno de la acción secundaria."],
+  secondaryButtonText: ["Botones", "Botón secundario · texto", "Etiqueta de la acción secundaria."],
+  secondaryButtonBorder: ["Botones", "Botón secundario · borde", "Contorno de la acción secundaria."],
+  secondaryButtonHoverBackground: ["Botones", "Botón secundario al interactuar · fondo", "Relleno al pasar el puntero."],
+  secondaryButtonHoverText: ["Botones", "Botón secundario al interactuar · texto", "Etiqueta al pasar el puntero."],
+  headerBackground: ["Cabecera y pie", "Fondo de cabecera", "Fondo detrás de la marca y la navegación."],
+  navigationText: ["Cabecera y pie", "Texto de cabecera", "Marca, enlaces y controles de navegación."],
+  footerBackground: ["Cabecera y pie", "Fondo del pie", "Fondo de contacto y enlaces del pie."],
+  footerText: ["Cabecera y pie", "Texto del pie", "Marca y texto principal del pie."],
+  footerMutedText: ["Cabecera y pie", "Texto secundario del pie", "Datos de contacto y textos auxiliares."],
+} as const;
+export type PaletteKey = keyof typeof paletteFields;
+export type PaletteOverrides = Partial<Record<PaletteKey, string>>;
+export const paletteKeys = Object.keys(paletteFields) as PaletteKey[];
+const paletteShape = Object.fromEntries(paletteKeys.map((key) => [key, color.optional()])) as
+  Record<PaletteKey, z.ZodOptional<typeof color>>;
+export const paletteSchema = z.object(paletteShape);
+export function validPalette(input: unknown): PaletteOverrides {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return {};
+  const data = input as Record<string, unknown>;
+  return Object.fromEntries(
+    paletteKeys.flatMap((key) => {
+      const parsed = color.safeParse(data[key]);
+      return parsed.success ? [[key, parsed.data]] : [];
+    }),
+  );
+}
+export const paletteVariable = (key: PaletteKey) =>
+  `--color-${key.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase())}`;
+
 export const visualTokenSchemas = {
   name: z.string().regex(/^[a-z0-9-]{1,64}$/),
   paper: color,
@@ -158,17 +209,20 @@ const defaults = Object.fromEntries(
 ) as DefaultShape;
 export const storedThemeSchema = z.object({
   ...optional,
+  colors: paletteSchema.optional(),
   preset: z.enum(presetNames).optional(),
   _type: z.literal("restaurantTheme").optional(),
 });
 export const themeSchema = z.object({
   ...defaults,
+  colors: paletteSchema.optional(),
   preset: z.enum(presetNames).optional(),
 });
 export type VisualTheme = z.infer<typeof themeSchema>;
 export const managedVisualKeys = [
   ...Object.keys(visualTokenSchemas),
   "preset",
+  "colors",
 ] as const;
 export const themePresets: Record<(typeof presetNames)[number], VisualTheme> = {
   elegant: {
@@ -248,6 +302,16 @@ export function resolveVisualTheme(
   const normalized = {
     ...base,
     ...value,
+    // Invalid CMS data falls back per token without invalidating the content snapshot.
+    ...Object.fromEntries(
+      colorFields.map((key) => {
+        const parsed = color.safeParse(value[key]);
+        return [key, parsed.success ? parsed.data : base[key]];
+      }),
+    ),
+    colors: Object.hasOwn(value, "colors")
+      ? validPalette(value.colors)
+      : base.colors,
     preset: preset.success
       ? preset.data
       : z.enum(presetNames).safeParse(legacy.preset).success
@@ -280,6 +344,98 @@ export function contrastRatio(a: string, b: string) {
   };
   const [x, y] = [light(a), light(b)].sort((a, b) => b - a);
   return (x + 0.05) / (y + 0.05);
+}
+
+export function effectivePalette(theme: VisualTheme): Record<PaletteKey, string> {
+  const values = theme.colors ?? {};
+  const background = values.background ?? theme.paper;
+  const text = values.text ?? theme.ink;
+  const outline = theme.button === "outline";
+  const link = values.link ?? text;
+  return {
+    background,
+    text,
+    mutedText: theme.muted,
+    primary: theme.ink,
+    secondary: theme.surface,
+    onPrimary: theme.paper,
+    accent: theme.accent,
+    separator: theme.line,
+    link,
+    linkHover: values.accent ?? theme.accent,
+    focus: values.accent ?? theme.accent,
+    cardBackground: background,
+    cardBorder: theme.line,
+    buttonBackground: outline ? background : theme.ink,
+    buttonText: outline ? theme.ink : theme.paper,
+    buttonBorder: outline ? values.buttonText ?? theme.ink : theme.ink,
+    buttonHoverBackground: outline ? background : theme.accent,
+    buttonHoverText: outline ? theme.ink : theme.paper,
+    secondaryButtonBackground: background,
+    secondaryButtonText: link,
+    secondaryButtonBorder: background,
+    secondaryButtonHoverBackground: background,
+    secondaryButtonHoverText: values.linkHover ?? values.accent ?? theme.accent,
+    headerBackground: background,
+    navigationText: values.link ?? theme.ink,
+    footerBackground: theme.ink,
+    footerText: theme.paper,
+    footerMutedText: theme.onDarkMuted,
+    ...values,
+  };
+}
+
+const palettePairs: ReadonlyArray<readonly [PaletteKey, PaletteKey, number, string]> = [
+  ["text", "background", 4.5, "Texto principal sobre el fondo general"],
+  ["mutedText", "background", 4.5, "Texto secundario sobre el fondo general"],
+  ["text", "secondary", 4.5, "Texto sobre fondos alternativos"],
+  ["mutedText", "secondary", 4.5, "Texto secundario sobre fondos alternativos"],
+  ["onPrimary", "primary", 4.5, "Texto en franjas destacadas"],
+  ["accent", "background", 4.5, "Acento en texto y detalles pequeños"],
+  ["background", "accent", 4.5, "Texto seleccionado"],
+  ["text", "cardBackground", 4.5, "Texto de tarjetas"],
+  ["mutedText", "cardBackground", 4.5, "Texto secundario de tarjetas"],
+  ["link", "cardBackground", 4.5, "Enlaces de tarjetas"],
+  ["linkHover", "cardBackground", 4.5, "Enlaces de tarjetas al interactuar"],
+  ["buttonText", "buttonBackground", 4.5, "Texto del botón principal"],
+  ["buttonHoverText", "buttonHoverBackground", 4.5, "Texto del botón principal al interactuar"],
+  ["secondaryButtonText", "secondaryButtonBackground", 4.5, "Texto del botón secundario"],
+  ["secondaryButtonHoverText", "secondaryButtonHoverBackground", 4.5, "Texto del botón secundario al interactuar"],
+  ["navigationText", "headerBackground", 4.5, "Navegación y marca de cabecera"],
+  ["footerText", "footerBackground", 4.5, "Texto del pie"],
+  ["footerMutedText", "footerBackground", 4.5, "Texto secundario del pie"],
+  ["link", "background", 4.5, "Enlaces sobre el fondo general"],
+  ["linkHover", "background", 4.5, "Enlaces al interactuar"],
+  ["linkHover", "headerBackground", 4.5, "Enlaces de cabecera al interactuar"],
+  ["focus", "background", 3, "Indicador de foco en el contenido"],
+  ["focus", "headerBackground", 3, "Indicador de foco en la cabecera"],
+  ["focus", "cardBackground", 3, "Indicador de foco en tarjetas"],
+];
+
+export function paletteContrast(theme: VisualTheme) {
+  const colors = effectivePalette(theme);
+  const pairs = [...palettePairs];
+  const outline = theme.button === "outline";
+  // A decorative border need not contrast. Validate it when it is the control boundary.
+  if (outline || theme.colors?.buttonBorder)
+    pairs.push(["buttonBorder", "background", 3, "Contorno del botón principal"]);
+  if (!outline && theme.colors?.buttonBackground && !theme.colors.buttonBorder)
+    pairs.push(["buttonBackground", "background", 3, "Forma del botón principal"]);
+  if (theme.colors?.secondaryButtonBackground && !theme.colors.secondaryButtonBorder)
+    pairs.push(["secondaryButtonBackground", "background", 3, "Forma del botón secundario"]);
+  if (theme.colors?.secondaryButtonBorder)
+    pairs.push(["secondaryButtonBorder", "background", 3, "Contorno del botón secundario"]);
+  if (theme.colors?.link) pairs.push(["link", "footerBackground", 4.5, "Enlaces en el pie"]);
+  if (theme.colors?.linkHover) pairs.push(["linkHover", "footerBackground", 4.5, "Enlaces del pie al interactuar"]);
+  if (theme.colors?.focus) pairs.push(["focus", "footerBackground", 3, "Indicador de foco en el pie"]);
+  return pairs.flatMap(([foreground, background, minimum, label]) => {
+    const ratio = contrastRatio(colors[foreground], colors[background]);
+    if (ratio >= minimum) return [];
+    const candidates = ["#000000", "#FFFFFF"].filter(
+      (candidate) => contrastRatio(candidate, colors[background]) >= minimum,
+    );
+    return [{ foreground, background, minimum, label, ratio, candidates }];
+  });
 }
 
 export const visualLabels: Record<keyof typeof visualTokenSchemas, string> = {

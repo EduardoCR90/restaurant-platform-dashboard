@@ -18,7 +18,9 @@ import {
 } from '../../../shared/restaurant-provisioning';
 import { moduleNames, type TemplateRelease } from '../../../shared/platform-contract';
 import { modules as moduleCatalog } from '../../../shared/access';
-import { presetNames } from '../../../shared/visual';
+import { presetNames, paletteSchema, type PaletteOverrides } from '../../../shared/visual';
+import { latestStableTemplate, supportsSemanticPalette } from '../../../shared/stable-template';
+import { PaletteEditor } from '../content/PaletteEditor';
 import { useRestaurant } from '../restaurants/RestaurantProvider';
 
 const stageLabels = {
@@ -114,7 +116,8 @@ export function RestaurantProvisioningPanel({
   const [slug, setSlug] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<'restaurant_owner' | 'restaurant_manager'>('restaurant_owner');
-  const [release, setRelease] = useState('');
+  const stable = latestStableTemplate(releases);
+  const [colors, setColors] = useState<PaletteOverrides>({});
   const [preset, setPreset] = useState<(typeof presetNames)[number]>('elegant');
   const [enabledModules, setEnabledModules] = useState<string[]>(['content_management']);
   const [domain, setDomain] = useState('');
@@ -150,7 +153,6 @@ export function RestaurantProvisioningPanel({
     void Promise.all([loadTemplateCatalog(), refreshList()])
       .then(([catalog]) => {
         setReleases(catalog);
-        setRelease((value) => value || `${catalog[0]?.template_key}@${catalog[0]?.version}`);
       })
       .catch((caught) =>
         setError(caught instanceof Error ? caught.message : 'No se pudo cargar el aprovisionador'),
@@ -267,7 +269,12 @@ export function RestaurantProvisioningPanel({
     setBusy(true);
     setPreflightError('');
     try {
-      const [template_key, version] = release.split('@');
+      if (!stable) throw new Error('El catálogo no contiene una versión estable del template.');
+      const palette = paletteSchema.safeParse(
+        supportsSemanticPalette(stable.version) ? colors : {},
+      );
+      if (!palette.success)
+        throw new Error('Completa los colores hexadecimales o vuelve a su valor predeterminado.');
       const request = restaurantProvisioningRequest.parse({
         operation: 'start',
         payload: {
@@ -276,8 +283,10 @@ export function RestaurantProvisioningPanel({
           slug,
           client_email: email,
           client_role: role,
-          template: { template_key, version },
-          visual: { preset },
+          // Older dashboard deployments sent this field. The Edge now chooses
+          // from the live catalog and records the result on the first request.
+          template: { template_key: stable.template_key, version: stable.version },
+          visual: { preset, ...(Object.keys(palette.data).length ? { colors: palette.data } : {}) },
           modules: moduleNames
             .filter((key) => key !== 'analytics')
             .map((key) => ({
@@ -293,6 +302,10 @@ export function RestaurantProvisioningPanel({
         request.payload.slug,
         request.payload.domain?.hostname,
       );
+      if (Object.keys(palette.data).length && !conflicts.semanticPalette)
+        throw new Error(
+          'La personalización estará disponible cuando termine la actualización del servidor.',
+        );
       if (conflicts.slugTaken || conflicts.domainTaken) {
         setPreflightError(
           [
@@ -373,19 +386,6 @@ export function RestaurantProvisioningPanel({
         <fieldset>
           <legend>Web y diseño</legend>
           <label>
-            Template versionado
-            <select required value={release} onChange={(event) => setRelease(event.target.value)}>
-              {releases.map((item) => (
-                <option
-                  key={`${item.template_key}@${item.version}`}
-                  value={`${item.template_key}@${item.version}`}
-                >
-                  {item.template_key} · v{item.version}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
             Dirección visual
             <select
               value={preset}
@@ -407,6 +407,9 @@ export function RestaurantProvisioningPanel({
               Vista previa del diseño. El cliente añadirá su propio contenido.
             </figcaption>
           </figure>
+          {stable && supportsSemanticPalette(stable.version) && (
+            <PaletteEditor theme={{ preset }} value={colors} onChange={setColors} />
+          )}
           <div className="field-group">
             <span>Módulos</span>
             {moduleCatalog
@@ -461,7 +464,7 @@ export function RestaurantProvisioningPanel({
             . Puedes empezar con la provisional.
           </p>
         </fieldset>
-        <button className="primary" disabled={busy || !releases.length}>
+        <button className="primary" disabled={busy || !stable}>
           Preparar restaurante completo
         </button>
         <ActionFeedback
@@ -471,6 +474,12 @@ export function RestaurantProvisioningPanel({
         />
       </form>
       <Feedback error={error} />
+      {!stable && !error && (
+        <StatusBanner
+          tone="pending"
+          title="El catálogo no contiene una versión estable del template."
+        />
+      )}
 
       {jobs.length > 0 && (
         <div className="provisioning-tracker">

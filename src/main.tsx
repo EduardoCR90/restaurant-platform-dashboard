@@ -4,6 +4,7 @@ import { App } from './app/router';
 import { normalizeEmailLinkRoute } from './features/auth/emailLink';
 import './styles/global.css';
 import './styles/component-library.css';
+import './styles/palette.css';
 class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {

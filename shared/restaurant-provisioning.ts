@@ -37,7 +37,7 @@ export const restaurantProvisioningRequest = z.discriminatedUnion('operation', [
           slug: provisioningSpec.shape.restaurant.shape.slug,
           client_email: z.email().max(254),
           client_role: clientRole.default('restaurant_owner'),
-          template: templateSelection,
+          template: templateSelection.optional(),
           visual: storedThemeSchema.default({}),
           modules: modules.default([]),
           domain: requestedDomain.optional(),
@@ -188,7 +188,11 @@ export const domainCheckSchema = z.object({
   ]),
   https: z.boolean().nullable(),
 });
-export const provisioningPreflight = z.object({ slugTaken: z.boolean(), domainTaken: z.boolean() });
+export const provisioningPreflight = z.object({
+  slugTaken: z.boolean(),
+  semanticPalette: z.boolean().optional(),
+  domainTaken: z.boolean(),
+});
 
 export const restaurantProvisioningList = z.array(restaurantProvisioningJob);
 export type RestaurantProvisioningRequest = z.infer<typeof restaurantProvisioningRequest>;
