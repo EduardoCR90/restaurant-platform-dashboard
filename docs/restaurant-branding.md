@@ -1,0 +1,31 @@
+# Logotipo y QR de la carta
+
+Al dar de alta un restaurante, Super Admin elige un logotipo PNG, JPEG o
+WebP de hasta 4 MiB y de 64 a 2048 px por lado. Puede revisarlo en la vista
+previa. Se conservan las transparencias y las proporciones. Se normaliza a PNG
+de hasta 512 px por lado y se valida también en el servidor. El flujo no admite
+SVG de usuario, incluidos archivos SVG renombrados con otra extensión.
+
+El aprovisionamiento guarda el PNG temporalmente en privado, ligado a la
+solicitud. Cuando la integración está lista, lo sube al proyecto Sanity del
+restaurante y escribe la referencia en `restaurantSettings.logo`. Si se retoma
+la misma solicitud, se conserva su logotipo y se comprueba el documento antes
+de escribir. Una vez confirmada la referencia, se retira la copia temporal.
+
+Para reemplazarlo, Super Admin abre **Restaurantes → Configuración del
+restaurante**, selecciona la imagen, guarda el borrador y publica. La web y el
+QR usan el logotipo publicado. Las webs requieren el template 0.12.0 o posterior
+para usarlo en cabecera, pie y favicon. La actualización de la plataforma no
+actualiza las versiones instaladas en restaurantes existentes.
+
+En **Carta**, un propietario o Super Admin puede copiar la dirección pública o
+descargar el QR como PNG para imprimir o SVG para maquetar. Se usa la dirección
+confirmada por el flujo de despliegue. Si la web aún no tiene una dirección
+confirmada, el panel lo indica. El QR no depende de la carta, el idioma o el
+diseño publicados. Si cambia la dirección pública, conviene sustituir los
+impresos. En ausencia de un logotipo compatible se usa el emblema genérico.
+
+El código se genera en el navegador, con corrección H y una zona blanca de
+cuatro módulos. El logotipo se limita al 18 % del ancho del símbolo y evita los
+patrones de referencia. Los archivos descargados incluyen la imagen y se
+pueden utilizar sin acceso a la CDN ni servicios externos de generación.

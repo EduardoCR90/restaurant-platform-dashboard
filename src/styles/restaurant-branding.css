@@ -1,0 +1,63 @@
+.restaurant-logo-picker {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-block: 1rem;
+}
+.restaurant-logo-picker img {
+  object-fit: contain;
+  background: #fff;
+  border: 1px solid var(--line);
+  padding: 0.3rem;
+}
+.restaurant-logo-picker label,
+.restaurant-logo-picker input {
+  display: block;
+  max-width: 100%;
+}
+.restaurant-logo-picker > :is(small, button, p) {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.menu-qr {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: start;
+  gap: 1rem;
+  margin-block: 1rem;
+  padding: clamp(0.85rem, 3vw, 1.4rem);
+  border: 1px solid var(--line);
+  background: var(--white);
+}
+.menu-qr > div {
+  flex: 1 1 19rem;
+  min-width: 0;
+}
+.menu-qr h2 {
+  margin-block: 0 0.45rem;
+}
+.menu-qr p {
+  margin-block: 0.35rem 0.65rem;
+}
+.menu-qr-link {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.menu-qr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.65rem;
+}
+.menu-qr img {
+  width: min(100%, 10rem);
+  height: auto;
+  border: 1px solid var(--line);
+}
+@media (max-width: 440px) {
+  .restaurant-logo-picker {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

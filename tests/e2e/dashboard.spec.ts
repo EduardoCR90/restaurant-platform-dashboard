@@ -1,4 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import jsQR from 'jsqr';
 const project = 'wanrzgumoamryuybmopa';
 const userId = '00000000-0000-4000-8000-000000000001';
 const restaurantId = '00000000-0000-4000-8000-000000000101';
@@ -725,6 +727,12 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   await page.goto('/administration');
   await page.getByText('Altas de restaurantes', { exact: true }).click();
   const provisioning = page.getByRole('region', { name: 'Crear un restaurante' });
+  await provisioning
+    .getByLabel('Logotipo del restaurante (obligatorio)')
+    .setInputFiles('tests/fixtures/restaurant-logo.png');
+  await expect(
+    provisioning.getByRole('img', { name: 'Vista previa del logotipo' }),
+  ).toHaveAttribute('src', /^blob:/);
   await provisioning.getByLabel('Nombre').fill('Burger House');
   await provisioning.getByLabel('Slug interno').fill('burger-house');
   await provisioning.getByLabel('Email del cliente').fill('burger@example.com');
@@ -2082,4 +2090,80 @@ test('Páginas públicas retira y restaura la ruta opcional con confirmación y 
   await expect(panel.getByText('Configurada para mostrarse')).toBeVisible();
   await expect(panel.getByText('Web actualizada')).toBeVisible();
   expect(mutations).toEqual([false, true]);
+});
+
+test('el propietario descarga un QR escaneable en PNG y SVG en móvil', async ({ page }) => {
+  await mockedWorkspace(page);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.route('**/rest/v1/rpc/restaurant_web_summary', (route) =>
+    route.fulfill({
+      json: {
+        url: 'https://restaurant.example.org/published/',
+        confirmedAt: '2026-12-10T10:00:00Z',
+      },
+    }),
+  );
+  await page.goto('/content/dish');
+  const qr = page.getByRole('region', { name: 'Código QR de la carta' });
+  await expect(qr.getByRole('img')).toBeVisible();
+  expect(await qr.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  for (const format of ['PNG', 'SVG']) {
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      qr.getByText('Descargar ' + format).click(),
+    ]);
+    const mime = format === 'SVG' ? 'image/svg+xml' : 'image/png';
+    expect(download.suggestedFilename()).toBe('carta-test.' + format.toLowerCase());
+    const bytes = await readFile((await download.path())!);
+    if (format === 'SVG') {
+      expect(bytes.toString()).toMatch(/<image[^>]+data:image\/png;base64,/);
+    } else {
+      expect(bytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    }
+    const raster = await page.evaluate(
+      async ({ mime, base64 }) => {
+        const uri = URL.createObjectURL(
+          new Blob([Uint8Array.from(atob(base64), (value) => value.charCodeAt(0))], { type: mime }),
+        );
+        try {
+          const image = new Image();
+          image.src = uri;
+          await image.decode();
+          const canvas = document.createElement('canvas');
+          const size = formatSize(image.naturalWidth);
+          canvas.width = canvas.height = size;
+          const context = canvas.getContext('2d')!;
+          context.fillStyle = '#fff';
+          context.fillRect(0, 0, size, size);
+          context.imageSmoothingEnabled = false;
+          context.drawImage(image, 0, 0, size, size);
+          return { size, rgba: Array.from(context.getImageData(0, 0, size, size).data) };
+        } finally {
+          URL.revokeObjectURL(uri);
+        }
+        function formatSize(width: number) {
+          return width > 500 ? Math.floor(width / 2) : width < 100 ? width * 8 : width;
+        }
+      },
+      { mime, base64: bytes.toString('base64') },
+    );
+    expect(jsQR(new Uint8ClampedArray(raster.rgba), raster.size, raster.size)?.data).toBe(
+      'https://restaurant.example.org/published/carta/',
+    );
+  }
+});
+
+test('la carta informa de que falta una URL pública y no ofrece descargas incompletas', async ({
+  page,
+}) => {
+  await mockedWorkspace(page);
+  await page.route('**/rest/v1/rpc/restaurant_web_summary', (route) =>
+    route.fulfill({ json: null }),
+  );
+  await page.goto('/content/dish');
+  const qr = page.getByRole('region', { name: 'Código QR de la carta' });
+  await expect(
+    qr.getByText('El QR estará disponible cuando la web tenga una dirección pública verificada.'),
+  ).toBeVisible();
+  await expect(qr.getByText('Descargar PNG')).toHaveCount(0);
 });

@@ -1,3 +1,4 @@
+import { logoUpload } from './restaurant-logo.ts';
 import { z } from 'zod';
 import { astroProvisioningJob } from './astro-provisioning.ts';
 import {
@@ -34,6 +35,7 @@ export const restaurantProvisioningRequest = z.discriminatedUnion('operation', [
         .object({
           request_id: z.uuid(),
           name: provisioningSpec.shape.restaurant.shape.name,
+          logo: logoUpload.optional(),
           slug: provisioningSpec.shape.restaurant.shape.slug,
           client_email: z.email().max(254),
           client_role: clientRole.default('restaurant_owner'),

@@ -1,7 +1,10 @@
+import { provisionRestaurantLogo } from '../../../shared/provisioning-logo.ts';
+import { validateRestaurantLogo } from '../../../shared/restaurant-logo.ts';
 import { legacyPresetNames } from '../../../shared/visual.ts';
 import { restaurantAnalytics, runAnalyticsInBackground } from '../_shared/restaurant-analytics.ts';
 import {
   latestStableTemplate,
+  compareTemplateVersions,
   supportsSemanticPalette,
   supportsExtendedPresets,
 } from '../../../shared/stable-template.ts';
@@ -299,6 +302,15 @@ Deno.serve(
         .eq('request_id', input.payload.request_id)
         .maybeSingle();
       if (prior.error) databaseFailure();
+      if (!input.payload.logo && !prior.data)
+        throw new HttpError(422, 'Sube el logotipo del restaurante para iniciar el alta.');
+      if (input.payload.logo) {
+        try {
+          await validateRestaurantLogo(input.payload.logo);
+        } catch {
+          throw new HttpError(422, 'Sube un logotipo PNG válido de 64 a 512 px por lado.');
+        }
+      }
       let template: { template_key: string; version: string };
       if (prior.data) {
         template = { template_key: prior.data.template_key, version: prior.data.template_version };
@@ -315,6 +327,8 @@ Deno.serve(
           throw new HttpError(409, 'El catálogo no contiene una versión estable del template.');
         template = { template_key: latest.template_key, version: latest.version };
       }
+      if (!prior.data && compareTemplateVersions(template.version, '0.12.0') < 0)
+        throw new HttpError(409, 'El alta con logotipo requiere el template v0.12.0 o posterior.');
       if (
         Object.keys(input.payload.visual.colors ?? {}).length &&
         !supportsSemanticPalette(template.version)
@@ -360,11 +374,17 @@ Deno.serve(
             actor: user.id,
             request: input.payload.request_id,
           })
-        : await admin.rpc('admin_claim_restaurant_provisioning', {
-            actor: user.id,
-            operation: input.operation,
-            payload,
-          });
+        : input.operation === 'start' && input.payload.logo
+          ? await admin.rpc('admin_start_restaurant_with_logo', {
+              actor: user.id,
+              payload,
+              logo: input.payload.logo,
+            })
+          : await admin.rpc('admin_claim_restaurant_provisioning', {
+              actor: user.id,
+              operation: input.operation,
+              payload,
+            });
     if (error || !data)
       throw new HttpError(409, 'Alta rechazada por conflicto, estado o ejecución concurrente');
     const claim = restaurantProvisioningClaim(data);
@@ -452,6 +472,20 @@ Deno.serve(
                 },
                 job.visual,
               );
+              const pendingLogo = (clear: boolean) =>
+                admin.rpc('admin_pending_restaurant_logo', {
+                  actor: user.id,
+                  request: job.request_id,
+                  lease: claim.leaseToken,
+                  clear,
+                });
+              const pending = await pendingLogo(false);
+              if (pending.error) databaseFailure();
+              if (typeof pending.data === 'string') {
+                await provisionRestaurantLogo(store, pending.data, job.name);
+                const cleared = await pendingLogo(true);
+                if (cleared.error) databaseFailure();
+              }
               await record(outcome);
             } catch {
               await record('failed');

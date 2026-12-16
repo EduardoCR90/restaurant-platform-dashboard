@@ -1,3 +1,5 @@
+import { LogoPicker } from '../content/LogoPicker';
+import { logoBase64 } from '../content/logo-file';
 import { StatusBanner } from '../../components/StatusBanner';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
@@ -117,6 +119,8 @@ export function RestaurantProvisioningPanel({
   const [progress, setProgress] = useState<ProvisioningProgress | null>(null);
   const [progressError, setProgressError] = useState(false);
   const [progressRevision, setProgressRevision] = useState(0);
+  const [logo, setLogo] = useState<Blob | null>(null);
+  const [preparingLogo, setPreparingLogo] = useState(false);
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [email, setEmail] = useState('');
@@ -275,6 +279,7 @@ export function RestaurantProvisioningPanel({
     setPreflightError('');
     try {
       if (!stable) throw new Error('El catálogo no contiene una versión estable del template.');
+      if (!logo) throw new Error('Sube el logotipo del restaurante.');
       const palette = paletteSchema.safeParse(
         supportsSemanticPalette(stable.version) ? colors : {},
       );
@@ -285,6 +290,7 @@ export function RestaurantProvisioningPanel({
         payload: {
           request_id: crypto.randomUUID(),
           name,
+          logo: await logoBase64(logo),
           slug,
           client_email: email,
           client_role: role,
@@ -350,6 +356,13 @@ export function RestaurantProvisioningPanel({
       <form className="provisioning-form" onSubmit={submit}>
         <fieldset>
           <legend>Datos obligatorios del restaurante</legend>
+          <LogoPicker
+            value={logo}
+            onChange={setLogo}
+            onBusy={setPreparingLogo}
+            disabled={busy}
+            required
+          />
           <label>
             Nombre
             <input
@@ -452,7 +465,7 @@ export function RestaurantProvisioningPanel({
             . Puedes empezar con la provisional.
           </p>
         </fieldset>
-        <button className="primary" disabled={busy || !stable}>
+        <button className="primary" disabled={busy || preparingLogo || !stable}>
           Preparar restaurante completo
         </button>
         <ActionFeedback

@@ -193,7 +193,9 @@ export const contentApi = {
   async list(body: Extract<ContentRequest, { action: 'list' }>) {
     return z.array(contentItemSchema).parse(await invoke('content', body));
   },
-  async document(body: Exclude<ContentRequest, { action: 'list' | 'upload' | 'discard' }>) {
+  async document(
+    body: Exclude<ContentRequest, { action: 'list' | 'upload' | 'upload_logo' | 'discard' }>,
+  ) {
     return snapshotSchema.parse(await invoke('content', body));
   },
   async deletePost(body: Extract<ContentRequest, { action: 'delete_post' }>) {
@@ -201,6 +203,11 @@ export const contentApi = {
   },
   async discard(body: Extract<ContentRequest, { action: 'discard' }>) {
     return discardResultSchema.parse(await invoke('content', body));
+  },
+  async uploadLogo(restaurantId: string, data: string) {
+    return z
+      .object({ _id: z.string(), url: z.url() })
+      .parse(await invoke('content', { action: 'upload_logo', restaurantId, data }));
   },
   async upload(restaurantId: string, file: File) {
     if (
