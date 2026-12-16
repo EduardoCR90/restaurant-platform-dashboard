@@ -5,7 +5,7 @@ create table app_private.restaurant_pending_logos (
 alter table app_private.restaurant_pending_logos enable row level security;
 revoke all on app_private.restaurant_pending_logos from public, anon, authenticated, service_role;
 
-create function public.admin_start_restaurant_with_logo(actor uuid, payload jsonb, logo text)
+create function app_private.admin_start_restaurant_with_logo(actor uuid, payload jsonb, logo text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare claim jsonb;
 begin
@@ -19,7 +19,7 @@ begin
 end
 $$;
 
-create function public.admin_pending_restaurant_logo(actor uuid, request uuid, lease uuid, clear boolean)
+create function app_private.admin_pending_restaurant_logo(actor uuid, request uuid, lease uuid, clear boolean)
 returns text language plpgsql security definer set search_path = '' as $$
 declare pending text;
 begin
@@ -39,6 +39,23 @@ begin
   end if;
   return pending;
 end
+$$;
+
+-- Privileged implementation stays outside the exposed API schema.
+revoke all on function app_private.admin_start_restaurant_with_logo(uuid,jsonb,text),
+  app_private.admin_pending_restaurant_logo(uuid,uuid,uuid,boolean) from public, anon, authenticated;
+grant usage on schema app_private to service_role;
+grant execute on function app_private.admin_start_restaurant_with_logo(uuid,jsonb,text),
+  app_private.admin_pending_restaurant_logo(uuid,uuid,uuid,boolean) to service_role;
+
+create function public.admin_start_restaurant_with_logo(actor uuid, payload jsonb, logo text)
+returns jsonb language sql security invoker set search_path = '' as $$
+  select app_private.admin_start_restaurant_with_logo(actor, payload, logo);
+$$;
+
+create function public.admin_pending_restaurant_logo(actor uuid, request uuid, lease uuid, clear boolean)
+returns text language sql security invoker set search_path = '' as $$
+  select app_private.admin_pending_restaurant_logo(actor, request, lease, clear);
 $$;
 
 revoke all on function public.admin_start_restaurant_with_logo(uuid,jsonb,text),

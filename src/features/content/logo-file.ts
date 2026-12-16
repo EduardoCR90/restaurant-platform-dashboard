@@ -17,6 +17,16 @@ export async function prepareLogo(file: File) {
   )
     throw new Error('Elige un PNG, JPEG o WebP de hasta 4 MiB.');
 
+  const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const prefix = String.fromCharCode(...header);
+  const matchesType =
+    file.type === 'image/png'
+      ? [137, 80, 78, 71, 13, 10, 26, 10].every((value, i) => header[i] === value)
+      : file.type === 'image/jpeg'
+        ? header[0] === 255 && header[1] === 216 && header[2] === 255
+        : prefix.startsWith('RIFF') && prefix.slice(8) === 'WEBP';
+  if (!matchesType) throw new Error('El contenido del archivo no coincide con su formato.');
+
   const image = await createImageBitmap(file).catch(() => {
     throw new Error('El archivo no contiene una imagen que se pueda abrir.');
   });

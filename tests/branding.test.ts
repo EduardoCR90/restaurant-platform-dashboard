@@ -11,7 +11,7 @@ import {
 import { publicMenuUrl, sanityBrandingAsset } from '../src/features/content/branding-assets';
 import { validateRestaurantLogo } from '../shared/restaurant-logo';
 import { provisionRestaurantLogo } from '../shared/provisioning-logo';
-import type { ContentStore } from '../shared/editor-service';
+import { executeContent, HttpError, type ContentStore } from '../shared/editor-service';
 
 const logo = (await readFile('tests/fixtures/restaurant-logo.png')).toString('base64');
 
@@ -144,4 +144,39 @@ describe('menu QR', () => {
       );
     },
   );
+});
+
+it('only lets Super Admin upload a valid logo after tenant authorization', async () => {
+  const request = {
+    action: 'upload_logo',
+    restaurantId: '00000000-0000-4000-8000-000000000101',
+    data: logo,
+  };
+  const upload = vi.fn(async () => ({
+    _id: 'image-logo-160x128-png',
+    url: 'https://cdn.sanity.io/result.png',
+  }));
+  const store: ContentStore = { upload, query: vi.fn(), mutate: vi.fn() };
+  const authorize = vi
+    .fn()
+    .mockResolvedValueOnce(store)
+    .mockRejectedValueOnce(new HttpError(403, 'Fuera del restaurante'))
+    .mockResolvedValue(store);
+  await expect(
+    executeContent(request, { authorize, canManageDesign: async () => false }),
+  ).rejects.toMatchObject({ status: 403 });
+  await expect(
+    executeContent(request, { authorize, canManageDesign: async () => true }),
+  ).rejects.toMatchObject({ status: 403 });
+  await expect(
+    executeContent(
+      { ...request, data: 'PHN2Zy8+' },
+      { authorize, canManageDesign: async () => true },
+    ),
+  ).rejects.toMatchObject({ status: 422 });
+  expect(upload).not.toHaveBeenCalled();
+  await expect(
+    executeContent(request, { authorize, canManageDesign: async () => true }),
+  ).resolves.toMatchObject({ _id: 'image-logo-160x128-png' });
+  expect(upload).toHaveBeenCalledExactlyOnceWith(expect.any(Uint8Array), 'image/png');
 });

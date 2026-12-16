@@ -561,7 +561,7 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   await mockedWorkspace(page, true);
   const release = {
     template_key: 'restaurant-editorial',
-    version: '0.11.0',
+    version: '0.12.0',
     source_commit: 'a'.repeat(40),
     distribution_hash: 'b'.repeat(64),
     configuration_contract: 1,
@@ -581,7 +581,7 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
     slug: 'burger-house',
     client_email: 'burger@example.com',
     client_role: 'restaurant_owner',
-    template: { template_key: 'restaurant-editorial', version: '0.11.0' },
+    template: { template_key: 'restaurant-editorial', version: '0.12.0' },
     visual: { preset: 'lagar', colors: { accent: '#664433' } },
     modules: startedModules,
     domain: { hostname: 'www.burger-house.example', mode: 'subdomain' },
@@ -709,7 +709,7 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
           name: 'Burger House',
           slug: 'burger-house',
           client_email: 'burger@example.com',
-          template: { template_key: 'restaurant-editorial', version: '0.11.0' },
+          template: { template_key: 'restaurant-editorial', version: '0.12.0' },
           visual: { preset: 'lagar', colors: { accent: '#664433' } },
           domain: { hostname: 'www.burger-house.example', mode: 'subdomain' },
         },
@@ -727,9 +727,16 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   await page.goto('/administration');
   await page.getByText('Altas de restaurantes', { exact: true }).click();
   const provisioning = page.getByRole('region', { name: 'Crear un restaurante' });
-  await provisioning
-    .getByLabel('Logotipo del restaurante (obligatorio)')
-    .setInputFiles('tests/fixtures/restaurant-logo.png');
+  const logoInput = provisioning.getByLabel('Logotipo del restaurante (obligatorio)');
+  await logoInput.setInputFiles({
+    name: 'renamed.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>'),
+  });
+  await expect(
+    provisioning.getByText('El contenido del archivo no coincide con su formato.'),
+  ).toBeVisible();
+  await logoInput.setInputFiles('tests/fixtures/restaurant-logo.png');
   await expect(
     provisioning.getByRole('img', { name: 'Vista previa del logotipo' }),
   ).toHaveAttribute('src', /^blob:/);
