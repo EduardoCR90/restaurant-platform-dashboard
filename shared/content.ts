@@ -640,6 +640,7 @@ export const contentRequest = z.discriminatedUnion('action', [
     draftRev: z.string().min(1),
     publishedRev: revision,
   }),
+  z.object({ restaurantId: z.uuid(), action: z.literal('menu_qr_logo') }),
   z.object({
     restaurantId: z.uuid(),
     action: z.literal('upload_logo'),

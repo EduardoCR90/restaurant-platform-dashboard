@@ -42,3 +42,15 @@ logotipo de CodeCanario**, guarda y publica. La obligatoriedad del logotipo se s
 aplicando durante el alta. El botón de **Usar logotipo del restaurante** desactiva
 la imagen social personalizada del restaurante. Las imágenes SEO específicas de
 página conservan prioridad.
+
+Carta consulta la referencia publicada mediante la integración autorizada.
+El backend recupera del CDN de Sanity una miniatura PNG acotada, de modo que
+el navegador puede incluirla en ambas descargas aunque el CDN rechace el
+origen del dashboard. El emblema genérico indica que falta una marca publicada.
+Si un activo publicado falla, la vista pide recargar en lugar de ofrecer un
+archivo con otra marca.
+
+Los textos alternativos del logotipo y de la imagen social global heredan el
+original cuando falta una traducción vigente. Las traducciones disponibles
+siguen aplicándose. La validación del resto del contenido editorial conserva
+sus reglas.

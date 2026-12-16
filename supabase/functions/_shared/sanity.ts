@@ -3,6 +3,7 @@ import {
   type ContentStore,
   type SanityDocument,
 } from '../../../shared/editor-service.ts';
+import { readSanityQrLogo } from '../../../shared/sanity-qr-logo.ts';
 import type { JsonRecord } from '../../../shared/content.ts';
 import { assertSanityWriteTarget } from './sanity-write-policy.ts';
 
@@ -47,6 +48,7 @@ export function sanityStore(
     return await response.json();
   }
   return {
+    readQrLogo: (ref) => readSanityQrLogo(projectId, dataset, ref),
     async query<T>(query: string, params: Record<string, unknown>): Promise<T> {
       const search = new URLSearchParams({ query, perspective: 'raw' });
       for (const [key, value] of Object.entries(params))

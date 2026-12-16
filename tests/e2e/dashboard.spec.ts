@@ -2101,9 +2101,29 @@ test('Páginas públicas retira y restaura la ruta opcional con confirmación y 
   expect(mutations).toEqual([false, true]);
 });
 
-test('el propietario descarga un QR escaneable en PNG y SVG en móvil', async ({ page }) => {
+test('el propietario descarga un QR personalizado y escaneable en PNG y SVG en móvil', async ({
+  page,
+}) => {
   await mockedWorkspace(page);
   await page.setViewportSize({ width: 360, height: 780 });
+  const fixture = (await readFile('tests/fixtures/restaurant-logo.png')).toString('base64');
+  let png: string | null = fixture;
+  let logoError = false;
+  let requests = 0;
+  await page.route(`https://${project}.supabase.co/functions/v1/content`, async (route) => {
+    const input = route.request().postDataJSON();
+    if (input.action !== 'menu_qr_logo') return route.fallback();
+    expect(input).toEqual({ action: 'menu_qr_logo', restaurantId });
+    requests++;
+    return logoError
+      ? route.fulfill({ status: 502, json: { error: 'Asset no disponible' } })
+      : route.fulfill({ json: { png } });
+  });
+  let blockedBrowserRequests = 0;
+  await page.route('https://cdn.sanity.io/**', (route) => {
+    blockedBrowserRequests++;
+    return route.fulfill({ status: 403, body: 'CORS Origin not allowed' });
+  });
   await page.route('**/rest/v1/rpc/restaurant_web_summary', (route) =>
     route.fulfill({
       json: {
@@ -2125,7 +2145,7 @@ test('el propietario descarga un QR escaneable en PNG y SVG en móvil', async ({
     expect(download.suggestedFilename()).toBe('carta-test.' + format.toLowerCase());
     const bytes = await readFile((await download.path())!);
     if (format === 'SVG') {
-      expect(bytes.toString()).toMatch(/<image[^>]+data:image\/png;base64,/);
+      expect(bytes.toString()).toContain('data:image/png;base64,' + fixture);
     } else {
       expect(bytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
     }
@@ -2156,10 +2176,28 @@ test('el propietario descarga un QR escaneable en PNG y SVG en móvil', async ({
       },
       { mime, base64: bytes.toString('base64') },
     );
+    expect(
+      raster.rgba.some(
+        (red, i, data) => i % 4 === 0 && red === 50 && data[i + 1] === 86 && data[i + 2] === 73,
+      ),
+    ).toBe(true);
     expect(jsQR(new Uint8ClampedArray(raster.rgba), raster.size, raster.size)?.data).toBe(
       'https://restaurant.example.org/published/carta/',
     );
   }
+
+  expect(requests).toBeGreaterThan(0);
+  expect(blockedBrowserRequests).toBe(0);
+  await expect(qr.getByText('Usando logotipo genérico de CodeCanario.')).toHaveCount(0);
+
+  png = null;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(qr.getByText('Usando logotipo genérico de CodeCanario.')).toBeVisible();
+
+  logoError = true;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(qr.getByRole('alert')).toHaveText(/No se pudo preparar el QR/);
+  await expect(qr.getByRole('button', { name: 'Descargar PNG' })).toBeDisabled();
 });
 
 test('la carta informa de que falta una URL pública y no ofrece descargas incompletas', async ({

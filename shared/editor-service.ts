@@ -10,7 +10,7 @@ import {
   appearanceSchema,
   blockSchema,
   contentRequest,
-  image,
+  reference,
   originalCompositionSlugs,
   documentSchemas,
   documentId,
@@ -36,6 +36,7 @@ export interface ContentStore {
   mutate(
     mutations: JsonRecord[],
   ): Promise<{ results: { id: string; document?: SanityDocument }[] }>;
+  readQrLogo?(reference: string): Promise<string>;
   upload(bytes: Uint8Array, mime: string): Promise<{ _id: string; url: string }>;
 }
 export interface ContentDependencies {
@@ -82,6 +83,11 @@ function ensureRevisions(
   )
     throw new HttpError(409, 'El contenido cambió en otra sesión. Recarga antes de continuar.');
 }
+function publishedLogoRef(settings: SanityDocument | undefined) {
+  const logo = settings?.logo as { asset?: unknown } | null | undefined;
+  return reference.safeParse(logo?.asset).data?._ref;
+}
+
 function snapshot(
   kind: Kind,
   id: string,
@@ -92,11 +98,11 @@ function snapshot(
   if (!doc && singletonIds[kind] !== id) throw new HttpError(404, 'Documento no encontrado');
   const { _type, ...fields } = doc ? clean(doc) : {};
   void _type;
-  const publishedLogo = kind === 'settings' ? image.safeParse(v.published?.logo) : null;
+  const logoRef = kind === 'settings' ? publishedLogoRef(v.published) : undefined;
   return {
     id,
     kind,
-    ...(publishedLogo?.success ? { publishedLogoRef: publishedLogo.data.asset._ref } : {}),
+    ...(logoRef ? { publishedLogoRef: logoRef } : {}),
     visualContractVersion: 2,
     permissions: {
       contractVersion: 1,
@@ -493,6 +499,13 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
   const req: ContentRequest = contentRequest.parse(input);
   // Siempre antes de leer documentos o subir imágenes: JWT, tenant, rol, estado y módulo.
   const store = await deps.authorize(req.restaurantId);
+  if (req.action === 'menu_qr_logo') {
+    const { published } = await versions(store, 'settings', 'restaurant-settings');
+    const ref = publishedLogoRef(published);
+    if (!ref) return { png: null };
+    if (!store.readQrLogo) throw new HttpError(503, 'No se pudo consultar el logotipo publicado.');
+    return { png: await store.readQrLogo(ref) };
+  }
   // Resolved by a fresh server-side RPC, never by request fields or Auth metadata.
   const manageDesign = (await deps.canManageDesign?.(req.restaurantId)) === true;
   if ('scope' in req && req.scope === 'appearance') {
