@@ -552,6 +552,13 @@ export function validateContent(
   }
   return result;
 }
+export const appearanceFields = ['theme', 'logo', 'socialImage'] as const;
+export const appearanceSchema = documentSchemas.settings.pick({
+  theme: true,
+  logo: true,
+  socialImage: true,
+});
+
 export const singletonIds: Partial<Record<Kind, string>> = {
   settings: 'restaurant-settings',
   story: 'restaurant-story',
@@ -572,6 +579,7 @@ export const contentRequest = z.discriminatedUnion('action', [
   z.object({
     restaurantId: z.uuid(),
     action: z.literal('discard'),
+    scope: z.literal('appearance').optional(),
     kind: kindSchema,
     id: documentId,
     draftRev: revision,
@@ -596,7 +604,13 @@ export const contentRequest = z.discriminatedUnion('action', [
     publishedRev: revision,
   }),
   z.object({ restaurantId: z.uuid(), action: z.literal('list'), kind: kindSchema }),
-  z.object({ restaurantId: z.uuid(), action: z.literal('get'), kind: kindSchema, id: documentId }),
+  z.object({
+    restaurantId: z.uuid(),
+    action: z.literal('get'),
+    scope: z.literal('appearance').optional(),
+    kind: kindSchema,
+    id: documentId,
+  }),
   z.object({
     restaurantId: z.uuid(),
     action: z.literal('create'),
@@ -607,6 +621,7 @@ export const contentRequest = z.discriminatedUnion('action', [
   z.object({
     restaurantId: z.uuid(),
     action: z.literal('save'),
+    scope: z.literal('appearance').optional(),
     visualContractVersion: z.literal(2).optional(),
     paletteContractVersion: z.literal(1).optional(),
     kind: kindSchema,
@@ -618,6 +633,7 @@ export const contentRequest = z.discriminatedUnion('action', [
   z.object({
     restaurantId: z.uuid(),
     action: z.literal('publish'),
+    scope: z.literal('appearance').optional(),
     operationId: z.uuid().optional(),
     kind: kindSchema,
     id: documentId,
@@ -638,6 +654,7 @@ export const contentRequest = z.discriminatedUnion('action', [
 ]);
 export type ContentRequest = z.infer<typeof contentRequest>;
 export type Snapshot = {
+  appearanceDraft?: boolean;
   permissions?: {
     contractVersion: 1;
     manageDesign: boolean;
@@ -668,6 +685,7 @@ export type ContentItem = {
 };
 
 export const snapshotSchema = z.object({
+  appearanceDraft: z.boolean().optional(),
   permissions: z
     .object({
       contractVersion: z.literal(1),

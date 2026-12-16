@@ -1,13 +1,14 @@
+import { lazyScreen } from '../../app/lazy-screen';
 import { AccessDenied } from '../../components/AccessDenied';
 import { WebsiteVersions } from './WebsiteVersions';
 import { CanaryShowcaseImport } from './CanaryShowcaseImport';
-import { lazy, Suspense, useState, type FormEvent } from 'react';
+import { Suspense, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useRestaurant } from '../restaurants/RestaurantProvider';
 import { useAuth } from '../auth/AuthProvider';
 import { updateName, updateProfile, supabase, type Restaurant } from '../../services/platform';
 import { Feedback, Loading } from '../../components/Feedback';
-const AppearanceEditor = lazy(() =>
+const AppearanceEditor = lazyScreen<{ appearanceTarget?: Restaurant }>(() =>
   import('../content/ContentPages').then(({ ContentEditor }) => ({ default: ContentEditor })),
 );
 export { AdminPage } from './AdminPage';

@@ -255,6 +255,7 @@ export const themePresets: Record<(typeof presetNames)[number], VisualTheme> = {
     ink: "#242821",
     accent: "#7f4a35",
     surface: "#e6dfd2",
+    muted: "#5c5c5c",
     footer: "columns",
   },
   modern: {
@@ -290,6 +291,7 @@ export const themePresets: Record<(typeof presetNames)[number], VisualTheme> = {
     ink: "#26211b",
     accent: "#b83b26",
     surface: "#efdfbd",
+    muted: "#5c5c5c",
     font: "sans",
     sansFont: "humanist",
     buttonShape: "pill",
@@ -464,6 +466,24 @@ export function effectivePalette(theme: VisualTheme): Record<PaletteKey, string>
   };
 }
 
+// A foreground on a special surface inherits the context when no global override
+// is set. Both the stylesheet and dashboard use these actual colors.
+export function contextualPalette(theme: VisualTheme) {
+  const values = effectivePalette(theme);
+  const contextual = (preferred: string, text: string, surface: string, ratio: number) =>
+    contrastRatio(preferred, surface) >= ratio ? preferred : text;
+  return {
+    headerHover: theme.colors?.linkHover ?? contextual(values.linkHover, values.navigationText, values.headerBackground, 4.5),
+    headerFocus: theme.colors?.focus ?? contextual(values.focus, values.navigationText, values.headerBackground, 3),
+    footerLink: theme.colors?.link ?? values.footerText,
+    footerHover: theme.colors?.linkHover ?? contextual(values.linkHover, values.footerText, values.footerBackground, 4.5),
+    footerFocus: theme.colors?.focus ?? contextual(values.focus, values.footerText, values.footerBackground, 3),
+    primaryLink: theme.colors?.link ?? values.onPrimary,
+    primaryHover: theme.colors?.linkHover ?? contextual(values.linkHover, values.onPrimary, values.primary, 4.5),
+    primaryFocus: theme.colors?.focus ?? contextual(values.focus, values.onPrimary, values.primary, 3),
+  };
+}
+
 const palettePairs: ReadonlyArray<readonly [PaletteKey, PaletteKey, number, string]> = [
   ["text", "background", 4.5, "Texto principal sobre el fondo general"],
   ["mutedText", "background", 4.5, "Texto secundario sobre el fondo general"],
@@ -485,9 +505,7 @@ const palettePairs: ReadonlyArray<readonly [PaletteKey, PaletteKey, number, stri
   ["footerMutedText", "footerBackground", 4.5, "Texto secundario del pie"],
   ["link", "background", 4.5, "Enlaces sobre el fondo general"],
   ["linkHover", "background", 4.5, "Enlaces al interactuar"],
-  ["linkHover", "headerBackground", 4.5, "Enlaces de cabecera al interactuar"],
   ["focus", "background", 3, "Indicador de foco en el contenido"],
-  ["focus", "headerBackground", 3, "Indicador de foco en la cabecera"],
   ["focus", "cardBackground", 3, "Indicador de foco en tarjetas"],
 ];
 
@@ -505,10 +523,19 @@ export function paletteContrast(theme: VisualTheme) {
   if (theme.colors?.secondaryButtonBorder)
     pairs.push(["secondaryButtonBorder", "background", 3, "Contorno del botón secundario"]);
   if (theme.colors?.link) pairs.push(["link", "footerBackground", 4.5, "Enlaces en el pie"]);
-  if (theme.colors?.linkHover) pairs.push(["linkHover", "footerBackground", 4.5, "Enlaces del pie al interactuar"]);
-  if (theme.colors?.focus) pairs.push(["focus", "footerBackground", 3, "Indicador de foco en el pie"]);
-  return pairs.flatMap(([foreground, background, minimum, label]) => {
-    const ratio = contrastRatio(colors[foreground], colors[background]);
+  const contextual = contextualPalette(theme);
+  const contexts: Array<[PaletteKey, PaletteKey, number, string, string]> = [
+    ["linkHover", "headerBackground", 4.5, "Enlaces de cabecera al interactuar", contextual.headerHover],
+    ["focus", "headerBackground", 3, "Indicador de foco en la cabecera", contextual.headerFocus],
+    ["linkHover", "footerBackground", 4.5, "Enlaces del pie al interactuar", contextual.footerHover],
+    ["focus", "footerBackground", 3, "Indicador de foco en el pie", contextual.footerFocus],
+    ["link", "primary", 4.5, "Enlaces sobre el fondo principal", contextual.primaryLink],
+    ["linkHover", "primary", 4.5, "Enlaces sobre el fondo principal al interactuar", contextual.primaryHover],
+    ["focus", "primary", 3, "Indicador de foco sobre el fondo principal", contextual.primaryFocus],
+  ];
+  return [...pairs.map(([foreground, background, minimum, label]) => [foreground, background, minimum, label, colors[foreground]] as const), ...contexts]
+    .flatMap(([foreground, background, minimum, label, effective]) => {
+    const ratio = contrastRatio(effective, colors[background]);
     if (ratio >= minimum) return [];
     const candidates = ["#000000", "#FFFFFF"].filter(
       (candidate) => contrastRatio(candidate, colors[background]) >= minimum,

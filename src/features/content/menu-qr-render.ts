@@ -84,10 +84,9 @@ export function menuQrSvg(url: string, pngLogo?: string) {
 }
 
 export async function renderMenuQr(url: string, logo: string | null) {
-  const pngLogo = await logoPng(logo ?? '/codecanario.svg').catch(() =>
-    logoPng('/codecanario.svg').catch(() => undefined),
-  );
-  return menuQrSvg(url, pngLogo);
+  const customLogo = logo ? await logoPng(logo).catch(() => undefined) : undefined;
+  const pngLogo = customLogo ?? (await logoPng('/codecanario.svg').catch(() => undefined));
+  return { ...menuQrSvg(url, pngLogo), custom: !!customLogo };
 }
 
 export async function menuQrPng(src: string, size: number) {

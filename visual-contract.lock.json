@@ -1,8 +1,8 @@
 {
-  "version": "0.11.0",
+  "version": "0.12.1",
   "repository": "EduardoCR90/restaurant-astro-template",
-  "commit": "f7275db0d2f5119fd42dabb3529a719640d0404c",
+  "commit": "5d3062c63cd16cbe9b1864f0c85d311ce23abd6a",
   "source": "src/types/visual.ts",
   "file": "shared/visual.ts",
-  "sha256": "c3575749dc7acd541b00be0f1041b7ab28b8df41b99e271bbb154ab017d21ad1"
+  "sha256": "960884911a99d6cc8ef8e82e5b718a1b1c13fe17d252a55037e165f2b3db3292"
 }

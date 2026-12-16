@@ -9,7 +9,7 @@ export function MenuQr() {
   const id = restaurant?.id;
   const integration = data?.integrations.find((item) => item.restaurant_id === id);
   const url = website?.confirmedAt ? publicMenuUrl(website.url) : null;
-  const [preview, setPreview] = useState<{ src: string; size: number }>();
+  const [preview, setPreview] = useState<{ src: string; size: number; custom: boolean }>();
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -33,7 +33,7 @@ export function MenuQr() {
         const result = await generator.renderMenuQr(url, logo);
         if (!active) return;
         src = URL.createObjectURL(result.svg);
-        setPreview({ src, size: result.size });
+        setPreview({ src, size: result.size, custom: result.custom });
       })
       .catch(() => {
         if (active)
@@ -91,6 +91,13 @@ export function MenuQr() {
             <a className="menu-qr-link" href={url} target="_blank" rel="noopener noreferrer">
               {url}
             </a>
+            {preview && !preview.custom && <p>Usando logotipo genérico de CodeCanario.</p>}
+            {preview && <p>Usa PNG para imprimir y SVG para maquetar o ampliar.</p>}
+            {new URL(url).hostname.endsWith('.github.io') && (
+              <p>
+                La dirección es provisional. Prueba el QR con el teléfono antes de imprimir un lote.
+              </p>
+            )}
             <div className="menu-qr-actions">
               <button
                 type="button"

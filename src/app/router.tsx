@@ -1,3 +1,4 @@
+import { lazyScreen } from './lazy-screen';
 import { UserDirectory } from '../features/settings/UserDirectory';
 import { ComponentDocumentation } from '../features/content/ComponentLibrary';
 import {
@@ -11,7 +12,7 @@ import {
   useParams,
 } from 'react-router-dom';
 import { UnsavedChangesProvider } from './UnsavedChanges';
-import { useEffect, useState, lazy, Suspense } from 'react';
+import { useEffect, useState, Suspense } from 'react';
 import { AuthProvider, useAuth } from '../features/auth/AuthProvider';
 import { AuthPage } from '../features/auth/AuthPages';
 import { RestaurantProvider, useRestaurant } from '../features/restaurants/RestaurantProvider';
@@ -20,15 +21,15 @@ import { HomePage } from '../features/restaurants/HomePage';
 import { editorialRoutes } from './navigation';
 import { RestaurantLanguages } from '../features/translations/RestaurantLanguages';
 import { singletonIds, kindSchema } from '../../shared/content';
-const ContentList = lazy(() =>
+const ContentList = lazyScreen<Record<never, never>>(() =>
   import('../features/content/ContentPages').then((m) => ({ default: m.ContentList })),
 );
-const ContentEditor = lazy(() =>
+const ContentEditor = lazyScreen<{ appearanceTarget?: Restaurant }>(() =>
   import('../features/content/ContentPages').then((m) => ({ default: m.ContentEditor })),
 );
 import { SettingsPage, ProfilePage, AdminPage } from '../features/settings/SettingsPages';
 import { Feedback, Loading } from '../components/Feedback';
-import { supabase } from '../services/platform';
+import { supabase, type Restaurant } from '../services/platform';
 export function Protected() {
   const auth = useAuth();
   if (auth.loading) return <Loading />;

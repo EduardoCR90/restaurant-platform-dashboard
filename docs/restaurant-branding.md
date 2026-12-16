@@ -29,3 +29,16 @@ El código se genera en el navegador, con corrección H y una zona blanca de
 cuatro módulos. El logotipo se limita al 18 % del ancho del símbolo y evita los
 patrones de referencia. Los archivos descargados incluyen la imagen y se
 pueden utilizar sin acceso a la CDN ni servicios externos de generación.
+
+La publicación desde **Personalización visual** afecta a tema, logo e imagen social.
+Si hay un borrador de Datos y horarios, sus otros campos y traducciones siguen en
+borrador. Publicar Datos y horarios desde su editor aplica sus validaciones
+habituales. Descartar en Personalización visual restablece solo los campos de esa
+sección. Si cambia una revisión mientras se edita, recarga y revisa los cambios
+antes de publicar.
+
+Para volver a la marca genérica en un restaurante activo, elige **Restablecer
+logotipo de CodeCanario**, guarda y publica. La obligatoriedad del logotipo se sigue
+aplicando durante el alta. El botón de **Usar logotipo del restaurante** desactiva
+la imagen social personalizada del restaurante. Las imágenes SEO específicas de
+página conservan prioridad.

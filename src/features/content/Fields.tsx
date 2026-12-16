@@ -59,7 +59,10 @@ export function FormFields({
     </>
   );
 }
-function ImageField({
+export function ImageField({
+  restaurantId,
+  restoreLabel,
+  onBusy,
   value,
   onChange,
   removable,
@@ -67,6 +70,9 @@ function ImageField({
   value: unknown;
   onChange: (value: unknown) => void;
   removable: boolean;
+  restaurantId?: string;
+  restoreLabel?: string;
+  onBusy?: (busy: boolean) => void;
 }) {
   const guard = useUnsavedChanges();
   const mounted = useRef(true);
@@ -82,7 +88,8 @@ function ImageField({
   const fileInput = useRef<HTMLInputElement>(null);
   const data = asRecord(value);
   const ref = asRecord(data.asset)._ref;
-  const integration = ctx.data?.integrations.find((i) => i.restaurant_id === ctx.restaurant?.id);
+  const targetId = restaurantId ?? ctx.restaurant?.id;
+  const integration = ctx.data?.integrations.find((i) => i.restaurant_id === targetId);
   const match =
     typeof ref === 'string' ? ref.match(/^image-([a-z0-9]+)-(\d+x\d+)-(jpg|png|webp)$/) : null;
   const src =
@@ -90,12 +97,13 @@ function ImageField({
       ? `https://cdn.sanity.io/images/${integration.external_project_id}/${integration.external_dataset}/${match[1]}-${match[2]}.${match[3]}?w=500&auto=format`
       : null;
   async function upload(file: File) {
-    if (!ctx.restaurant) return;
+    if (!targetId) return;
     const finish = guard.beginOperation();
     setBusy(true);
+    onBusy?.(true);
     setError('');
     try {
-      const asset = await contentApi.upload(ctx.restaurant.id, file);
+      const asset = await contentApi.upload(targetId, file);
       if (!mounted.current) return;
       onChange({
         ...data,
@@ -107,7 +115,10 @@ function ImageField({
       if (mounted.current) setError(e instanceof Error ? e.message : 'No se pudo subir la imagen');
     } finally {
       finish();
-      if (mounted.current) setBusy(false);
+      if (mounted.current) {
+        setBusy(false);
+        onBusy?.(false);
+      }
     }
   }
   return (
@@ -145,7 +156,7 @@ function ImageField({
           {removable && (
             <>
               <button type="button" onClick={() => onChange(null)}>
-                Quitar foto
+                {restoreLabel || 'Quitar foto'}
               </button>
               <small>Quita la foto de este documento. El archivo compartido se conserva.</small>
             </>
@@ -420,7 +431,12 @@ function FieldInput({
     return (
       <fieldset>
         <legend>{field.label}</legend>
-        <ImageField value={value} onChange={onChange} removable={field.name !== 'self'} />
+        <ImageField
+          value={value}
+          onChange={onChange}
+          removable={field.name !== 'self'}
+          restoreLabel={field.name === 'socialImage' ? 'Usar logotipo del restaurante' : undefined}
+        />
       </fieldset>
     );
   if (field.type === 'link')

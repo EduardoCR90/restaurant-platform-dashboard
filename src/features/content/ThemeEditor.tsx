@@ -15,6 +15,9 @@ import {
 import { PresetOptions, PresetPreview } from './PresetPicker';
 import { PaletteEditor } from './PaletteEditor';
 
+const showTypography = false;
+const typographyFields = ['font', 'sansFont'];
+
 export function ThemeEditor({
   value,
   onChange,
@@ -47,7 +50,7 @@ export function ThemeEditor({
     const result = { ...data };
     if (next === undefined || next === '') delete result[key];
     else result[key] = next;
-    onChange(result);
+    onChange(Object.keys(result).length ? result : null);
   };
   function preset(next: string) {
     if (next === data.preset) return;
@@ -58,11 +61,13 @@ export function ThemeEditor({
       )
     )
       return;
-    onChange(
-      next
-        ? selectPreset(data, next as (typeof presetNames)[number])
-        : Object.fromEntries(Object.entries(data).filter(([k]) => !managedVisualKeys.includes(k))),
-    );
+    const selected = next
+      ? selectPreset(data, next as (typeof presetNames)[number])
+      : Object.fromEntries(Object.entries(data).filter(([k]) => !managedVisualKeys.includes(k)));
+    const retained = showTypography
+      ? {}
+      : Object.fromEntries(Object.entries(data).filter(([key]) => typographyFields.includes(key)));
+    onChange({ ...selected, ...retained });
   }
   return (
     <fieldset className="theme-editor">
@@ -122,7 +127,7 @@ export function ThemeEditor({
         <PaletteEditor
           theme={previewData}
           value={(data.colors ?? {}) as PaletteOverrides}
-          onChange={(colors) => set('colors', colors)}
+          onChange={(colors) => set('colors', Object.keys(colors).length ? colors : undefined)}
         />
       )}
       {!semanticPalette && (
@@ -156,24 +161,28 @@ export function ThemeEditor({
         </details>
       )}
       <details>
-        <summary>Tipografías, botones y variantes</summary>
+        <summary>
+          {showTypography ? 'Tipografías, botones y variantes' : 'Botones y variantes'}
+        </summary>
         <div className="theme-controls">
-          {choiceFields.map((key) => (
-            <label key={key}>
-              {visualLabels[key]}
-              <select
-                value={typeof data[key] === 'string' ? String(data[key]) : ''}
-                onChange={(e) => set(key, e.target.value)}
-              >
-                <option value="">Heredar</option>
-                {visualTokenSchemas[key].options.map((option) => (
-                  <option key={option} value={option}>
-                    {optionLabels[option] || option}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ))}
+          {choiceFields
+            .filter((key) => showTypography || !typographyFields.includes(key))
+            .map((key) => (
+              <label key={key}>
+                {visualLabels[key]}
+                <select
+                  value={typeof data[key] === 'string' ? String(data[key]) : ''}
+                  onChange={(e) => set(key, e.target.value)}
+                >
+                  <option value="">Heredar</option>
+                  {visualTokenSchemas[key].options.map((option) => (
+                    <option key={option} value={option}>
+                      {optionLabels[option] || option}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
         </div>
       </details>
       <details>
