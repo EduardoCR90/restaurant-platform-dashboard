@@ -2,17 +2,25 @@ import { useEffect, useState } from 'react';
 import { useRestaurant } from '../restaurants/RestaurantProvider';
 import { contentApi } from '../../services/platform';
 import { StatusBanner } from '../../components/StatusBanner';
-import { publicMenuUrl, sanityBrandingAsset } from './branding-assets';
+import { publicMenuUrl } from './branding-assets';
 
 export function MenuQr() {
-  const { restaurant, data, website, websiteState } = useRestaurant();
+  const { restaurant, website, websiteState } = useRestaurant();
   const id = restaurant?.id;
-  const integration = data?.integrations.find((item) => item.restaurant_id === id);
   const url = website?.confirmedAt ? publicMenuUrl(website.url) : null;
   const [preview, setPreview] = useState<{ src: string; size: number; custom: boolean }>();
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const [brandingRefresh, setBrandingRefresh] = useState(0);
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === 'visible') setBrandingRefresh((value) => value + 1);
+    };
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -21,29 +29,25 @@ export function MenuQr() {
     setError('');
     setFeedback('');
     if (!id || !url) return;
-    void Promise.all([
-      import('./menu-qr-render'),
-      contentApi
-        .document({ action: 'get', kind: 'settings', id: 'restaurant-settings', restaurantId: id })
-        .catch(() => null),
-    ])
-      .then(async ([generator, settings]) => {
+    void Promise.all([import('./menu-qr-render'), contentApi.menuQrLogo(id)])
+      .then(async ([generator, png]) => {
         if (!active) return;
-        const logo = sanityBrandingAsset(settings?.publishedLogoRef, integration);
-        const result = await generator.renderMenuQr(url, logo);
+        const result = await generator.renderMenuQr(url, png);
         if (!active) return;
         src = URL.createObjectURL(result.svg);
         setPreview({ src, size: result.size, custom: result.custom });
       })
       .catch(() => {
         if (active)
-          setError('No se pudo preparar el código QR. Recarga la página para volver a intentarlo.');
+          setError(
+            'No se pudo preparar el QR con la identidad publicada. Recarga para volver a intentarlo.',
+          );
       });
     return () => {
       active = false;
       if (src) URL.revokeObjectURL(src);
     };
-  }, [id, url, integration]);
+  }, [id, url, brandingRefresh]);
 
   const filename = `carta-${restaurant?.slug ?? 'restaurante'}`;
   async function downloadPng() {

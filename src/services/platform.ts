@@ -194,7 +194,10 @@ export const contentApi = {
     return z.array(contentItemSchema).parse(await invoke('content', body));
   },
   async document(
-    body: Exclude<ContentRequest, { action: 'list' | 'upload' | 'upload_logo' | 'discard' }>,
+    body: Exclude<
+      ContentRequest,
+      { action: 'list' | 'upload' | 'upload_logo' | 'discard' | 'menu_qr_logo' }
+    >,
   ) {
     return snapshotSchema.parse(await invoke('content', body));
   },
@@ -203,6 +206,11 @@ export const contentApi = {
   },
   async discard(body: Extract<ContentRequest, { action: 'discard' }>) {
     return discardResultSchema.parse(await invoke('content', body));
+  },
+  async menuQrLogo(restaurantId: string) {
+    return z
+      .object({ png: z.string().max(262144).nullable() })
+      .parse(await invoke('content', { action: 'menu_qr_logo', restaurantId })).png;
   },
   async uploadLogo(restaurantId: string, data: string) {
     return z

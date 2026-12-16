@@ -37,10 +37,9 @@ export function logoWindow(matrix: QRCode['modules']) {
   return null;
 }
 
-function readImage(url: string, cors = false) {
+function readImage(url: string) {
   return new Promise<HTMLImageElement>((resolve, reject) => {
     const image = new Image();
-    if (cors) image.crossOrigin = 'anonymous';
     image.onload = () => resolve(image);
     image.onerror = () => reject(new Error('No se pudo cargar la imagen.'));
     image.src = url;
@@ -48,7 +47,7 @@ function readImage(url: string, cors = false) {
 }
 
 async function logoPng(url: string) {
-  const image = await readImage(url, url.startsWith('https://'));
+  const image = await readImage(url);
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 192;
   const context = canvas.getContext('2d');
@@ -80,13 +79,17 @@ export function menuQrSvg(url: string, pngLogo?: string) {
     overlay = `<rect x="${left}" y="${top}" width="${width}" height="${width}" fill="#fff"/><image x="${left + 1}" y="${top + 1}" width="${width - 2}" height="${width - 2}" href="${pngLogo}"/>`;
   }
   const source = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${dimension} ${dimension}"><rect width="${dimension}" height="${dimension}" fill="#fff"/><path d="${paths.join('')}" fill="#000" shape-rendering="crispEdges"/>${overlay}</svg>`;
-  return { svg: new Blob([source], { type: 'image/svg+xml' }), size };
+  return { svg: new Blob([source], { type: 'image/svg+xml' }), size, embedded: !!slot };
 }
 
-export async function renderMenuQr(url: string, logo: string | null) {
-  const customLogo = logo ? await logoPng(logo).catch(() => undefined) : undefined;
-  const pngLogo = customLogo ?? (await logoPng('/codecanario.svg').catch(() => undefined));
-  return { ...menuQrSvg(url, pngLogo), custom: !!customLogo };
+export async function renderMenuQr(url: string, publishedPng: string | null) {
+  const logo = publishedPng
+    ? 'data:image/png;base64,' + publishedPng
+    : await logoPng('/codecanario.svg');
+  const result = menuQrSvg(url, logo);
+  if (publishedPng && !result.embedded)
+    throw new Error('No se pudo incluir el logotipo en el código QR.');
+  return { ...result, custom: publishedPng !== null };
 }
 
 export async function menuQrPng(src: string, size: number) {

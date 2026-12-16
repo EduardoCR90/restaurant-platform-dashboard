@@ -171,6 +171,20 @@ Deno.serve(
       },
     };
     if (
+      input.action === 'menu_qr_logo' &&
+      !(await dependencies.canManageDesign?.(input.restaurantId))
+    ) {
+      const { data: membership, error } = await client
+        .from('restaurant_memberships')
+        .select('role')
+        .eq('restaurant_id', input.restaurantId)
+        .eq('user_id', user.id)
+        .eq('status', 'active')
+        .maybeSingle();
+      if (error || membership?.role !== 'restaurant_owner')
+        throw new HttpError(403, 'El código QR está disponible para el propietario y Super Admin.');
+    }
+    if (
       input.action === 'page_availability' ||
       input.action === 'set_page_availability' ||
       input.action === 'retry_page_availability'
