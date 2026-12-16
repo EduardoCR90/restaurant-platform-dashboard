@@ -1,3 +1,4 @@
+import { logoUpload } from './restaurant-logo.ts';
 import { legalId, legalRoutes, legalSchema } from './legal.ts';
 import { allergenCodes } from './allergens.ts';
 import { storedThemeSchema, variantOptions, presetNames, type PresetName } from './visual.ts';
@@ -625,6 +626,11 @@ export const contentRequest = z.discriminatedUnion('action', [
   }),
   z.object({
     restaurantId: z.uuid(),
+    action: z.literal('upload_logo'),
+    data: logoUpload,
+  }),
+  z.object({
+    restaurantId: z.uuid(),
     action: z.literal('upload'),
     mime: z.enum(['image/jpeg', 'image/png', 'image/webp']),
     data: z.string().max(11200000),
@@ -641,6 +647,7 @@ export type Snapshot = {
   visualContractVersion?: 2;
   semanticPalette?: boolean;
   provisionedPreset?: PresetName;
+  publishedLogoRef?: string;
   id: string;
   kind: Kind;
   draftRev: string | null;
@@ -672,6 +679,7 @@ export const snapshotSchema = z.object({
   visualContractVersion: z.literal(2).optional(),
   semanticPalette: z.boolean().optional(),
   provisionedPreset: z.enum(presetNames).optional(),
+  publishedLogoRef: documentId.optional(),
   publicationId: z.uuid().optional(),
   id: documentId,
   kind: kindSchema,

@@ -1,3 +1,4 @@
+import { validateRestaurantLogo } from './restaurant-logo.ts';
 import { protectedPageSlugs } from './page-availability.ts';
 import { legalPublicationReady, legalRoutes, type LegalSettings } from './legal.ts';
 import { managedVisualKeys } from './visual.ts';
@@ -6,6 +7,7 @@ import { isWithdrawn, canWithdraw } from './editorial-state.ts';
 import {
   blockSchema,
   contentRequest,
+  image,
   originalCompositionSlugs,
   documentSchemas,
   documentId,
@@ -87,9 +89,11 @@ function snapshot(
   if (!doc && singletonIds[kind] !== id) throw new HttpError(404, 'Documento no encontrado');
   const { _type, ...fields } = doc ? clean(doc) : {};
   void _type;
+  const publishedLogo = kind === 'settings' ? image.safeParse(v.published?.logo) : null;
   return {
     id,
     kind,
+    ...(publishedLogo?.success ? { publishedLogoRef: publishedLogo.data.asset._ref } : {}),
     visualContractVersion: 2,
     permissions: {
       contractVersion: 1,
@@ -411,6 +415,16 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
     }
     guardDesign(kind, original, fields);
   };
+  if (req.action === 'upload_logo') {
+    if (!manageDesign) throw new HttpError(403, 'Solo Super Admin puede subir el logotipo.');
+    let logo: Uint8Array;
+    try {
+      logo = await validateRestaurantLogo(req.data);
+    } catch {
+      throw new HttpError(422, 'Sube un logotipo PNG válido de 64 a 512 px por lado.');
+    }
+    return store.upload(logo, 'image/png');
+  }
   if (req.action === 'upload') return store.upload(validateUpload(req.data, req.mime), req.mime);
   if (req.action === 'list') {
     const docs = await store.query<SanityDocument[]>(

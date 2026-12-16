@@ -49,6 +49,7 @@ beforeAll(async () => {
     '20261210215728_native_web_analytics.sql',
     '20261210224705_analytics_private_transport.sql',
     '20261214131000_restaurant_web_summary.sql',
+    '20261216091353_restaurant_pending_logo.sql',
   ])
     await db.exec(await readFile(`supabase/migrations/${migration}`, 'utf8'));
   await db.exec(`insert into auth.users values('${admin}','admin@example.com'),('${client}','client@example.com'),('${outsider}','other@example.com');
@@ -983,4 +984,56 @@ it('exposes only the public link of a tenant with confirmed deployment evidence'
   ).toBe(false);
   await db.query("update public.restaurants set status='suspended' where id=$1", [target]);
   expect(await summary(client)).toBeNull();
+});
+
+it('stages the initial logo atomically, ties access to the exact live lease and clears on completion', async () => {
+  const logoRequest = id(88);
+  const target = id(89);
+  const input = payload({
+    request_id: logoRequest,
+    request_hash: '9'.repeat(64),
+    slug: 'logo-restaurant',
+    sanity_request_id: id(90),
+    astro_request_id: id(91),
+    custom_domain: '',
+    domain_mode: '',
+  });
+  const start = () =>
+    db.query<{ claim: { execute: boolean; lease_token: string; job: unknown } }>(
+      'select public.admin_start_restaurant_with_logo($1,$2,$3) as claim',
+      [admin, input, 'ZmFrZS1wbmc='],
+    );
+  const first = (await start()).rows[0].claim;
+  expect(first.execute).toBe(true);
+  expect(JSON.stringify(first.job)).not.toContain('ZmFrZS1wbmc=');
+  await expect(
+    asUser(client, () => db.query('select * from app_private.restaurant_pending_logos')),
+  ).rejects.toThrow(/permission denied/);
+  const read = (actor: string, lease: string, clear = false) =>
+    db.query('select public.admin_pending_restaurant_logo($1,$2,$3,$4) as png', [
+      actor,
+      logoRequest,
+      lease,
+      clear,
+    ]);
+  await expect(read(admin, first.lease_token)).rejects.toThrow(/Invalid provisioning lease/);
+  await db.query(
+    "insert into public.restaurants(id,name,slug) values ($1,'Logo','temporary-logo')",
+    [target],
+  );
+  const logoIntegration = id(93);
+  await db.query(
+    "insert into public.restaurant_integrations(id,restaurant_id,provider,external_project_id,external_dataset) values ($1,$2,'sanity','logofixture','production')",
+    [logoIntegration, target],
+  );
+  await db.query(
+    "update public.restaurant_provisioning_jobs set stage='astro',restaurant_id=$1,integration_id=$2 where request_id=$3",
+    [target, logoIntegration, logoRequest],
+  );
+  await expect(read(client, first.lease_token)).rejects.toThrow(/Forbidden/);
+  await expect(read(admin, id(92))).rejects.toThrow(/Invalid provisioning lease/);
+  expect((await read(admin, first.lease_token)).rows).toEqual([{ png: 'ZmFrZS1wbmc=' }]);
+  await read(admin, first.lease_token, true);
+  expect((await start()).rows[0].claim.execute).toBe(false);
+  expect((await read(admin, first.lease_token)).rows).toEqual([{ png: null }]);
 });

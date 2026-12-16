@@ -187,7 +187,6 @@ export const fields: Record<Kind, Field[]> = {
         },
       ],
     },
-    { name: 'logo', label: 'Logo', type: 'image' },
     { name: 'theme', label: 'Identidad visual', type: 'visual' },
     { name: 'socialImage', label: 'Imagen social predeterminada', type: 'image' },
     editorialField,
