@@ -1,10 +1,13 @@
+import { ZodError } from 'zod';
 import { validateRestaurantLogo } from './restaurant-logo.ts';
 import { protectedPageSlugs } from './page-availability.ts';
 import { legalPublicationReady, legalRoutes, type LegalSettings } from './legal.ts';
 import { managedVisualKeys } from './visual.ts';
-import { designChanged } from './editorial-permissions.ts';
+import { canonical, designChanged } from './editorial-permissions.ts';
 import { isWithdrawn, canWithdraw } from './editorial-state.ts';
 import {
+  appearanceFields,
+  appearanceSchema,
   blockSchema,
   contentRequest,
   image,
@@ -375,12 +378,145 @@ export function validateUpload(data: string, mime: string): Uint8Array {
     throw new HttpError(422, 'El archivo no coincide con su tipo de imagen');
   return bytes;
 }
+type AppearanceRequest = Extract<
+  ContentRequest,
+  { action: 'get' | 'save' | 'publish' | 'discard' }
+>;
+function appearanceValues(document: JsonRecord) {
+  return Object.fromEntries(
+    appearanceFields.filter((key) => key in document).map((key) => [key, document[key]]),
+  );
+}
+
+async function executeAppearance(store: ContentStore, req: AppearanceRequest) {
+  if (req.kind !== 'settings' || req.id !== singletonIds.settings)
+    throw new HttpError(400, 'La personalización se aplica a la configuración del restaurante.');
+  const id = req.id;
+  const equivalent = (left: unknown, right: unknown) =>
+    JSON.stringify(canonical(left ?? null)) === JSON.stringify(canonical(right ?? null));
+  const view = (current: Awaited<ReturnType<typeof versions>>) => ({
+    ...snapshot('settings', id, current, true),
+    appearanceDraft:
+      !!current.draft &&
+      appearanceFields.some((key) => !equivalent(current.published?.[key], current.draft?.[key])),
+    document: appearanceValues(current.draft || current.published || {}),
+  });
+  const current = await versions(store, 'settings', id);
+  if (req.action === 'get') return view(current);
+  ensureRevisions(current, req);
+  const { published, draft } = current;
+  if (!published)
+    throw new HttpError(
+      422,
+      'Publica primero Datos y horarios para poder actualizar la identidad de la web.',
+    );
+  const original = appearanceValues(draft || published);
+
+  if (req.action === 'save') {
+    const changed = appearanceSchema.parse(
+      Object.fromEntries(
+        appearanceFields
+          .filter(
+            (key) =>
+              Object.hasOwn(req.document, key) && !equivalent(req.document[key], original[key]),
+          )
+          .map((key) => [key, req.document[key] ?? null]),
+      ),
+    );
+    if ('theme' in changed) preserveVisualExtensions('settings', changed, original);
+    if (!Object.keys(changed).length) return view(current);
+    await validateReferences(store, 'settings', changed);
+    await store.mutate([
+      draft
+        ? { patch: { id: draft._id, ifRevisionID: req.draftRev, set: changed } }
+        : { create: { ...clean(published), ...changed, _id: `drafts.${id}`, _type: 'settings' } },
+    ]);
+    const saved = await versions(store, 'settings', id);
+    if ((saved.published?._rev ?? null) !== req.publishedRev)
+      throw new HttpError(
+        409,
+        'Cambió la versión publicada. Recarga para revisar el borrador guardado.',
+      );
+    return view(saved);
+  }
+
+  if (!draft || !view(current).appearanceDraft)
+    throw new HttpError(409, 'No hay cambios de identidad guardados.');
+  const changedKeys = appearanceFields.filter((key) => !equivalent(published[key], draft[key]));
+  const editorialValues = (doc: SanityDocument) =>
+    Object.fromEntries(
+      Object.entries(clean(doc)).filter(
+        ([key]) => !appearanceFields.some((appearanceKey) => appearanceKey === key),
+      ),
+    );
+  const otherChanges = !equivalent(editorialValues(published), editorialValues(draft));
+  const mutations: JsonRecord[] = [];
+  if (req.action === 'publish') {
+    const changed = appearanceSchema.parse(
+      Object.fromEntries(changedKeys.map((key) => [key, draft[key] ?? null])),
+    );
+    await validateReferences(store, 'settings', changed);
+    mutations.push({
+      patch: {
+        id,
+        ifRevisionID: req.publishedRev,
+        set: Object.fromEntries(
+          changedKeys.filter((key) => changed[key] != null).map((key) => [key, changed[key]]),
+        ),
+        unset: changedKeys.filter((key) => changed[key] == null),
+      },
+    });
+  }
+  if (otherChanges && req.action === 'discard') {
+    mutations.push({
+      patch: {
+        id: draft._id,
+        ifRevisionID: req.draftRev,
+        set: Object.fromEntries(
+          changedKeys.filter((key) => key in published).map((key) => [key, published[key]]),
+        ),
+        unset: changedKeys.filter((key) => !(key in published)),
+      },
+    });
+  } else {
+    mutations.push(revisionGuard('settings', draft, req.draftRev));
+    if (!otherChanges) mutations.push({ delete: { id: draft._id } });
+  }
+  await store.mutate(mutations);
+  const next = view(await versions(store, 'settings', id));
+  return req.action === 'discard'
+    ? { discarded: true, id, kind: 'settings', snapshot: next }
+    : next;
+}
+
 export async function executeContent(input: unknown, deps: ContentDependencies): Promise<unknown> {
   const req: ContentRequest = contentRequest.parse(input);
   // Siempre antes de leer documentos o subir imágenes: JWT, tenant, rol, estado y módulo.
   const store = await deps.authorize(req.restaurantId);
   // Resolved by a fresh server-side RPC, never by request fields or Auth metadata.
   const manageDesign = (await deps.canManageDesign?.(req.restaurantId)) === true;
+  if ('scope' in req && req.scope === 'appearance') {
+    if (!manageDesign)
+      throw new HttpError(403, 'Solo Super Admin puede cambiar la identidad de la web.');
+    try {
+      return await executeAppearance(store, req);
+    } catch (error) {
+      if (!(error instanceof ZodError)) throw error;
+      const fields = { theme: 'Identidad visual', logo: 'Logotipo', socialImage: 'Imagen social' };
+      const labels = [
+        ...new Set(
+          error.issues.map(
+            (issue) =>
+              fields[String(issue.path[0]) as keyof typeof fields] || 'Identidad de la web',
+          ),
+        ),
+      ];
+      throw new HttpError(
+        422,
+        `Revisa los campos de Personalización visual: ${labels.join(', ')}.`,
+      );
+    }
+  }
   const view = (kind: Kind, id: string, v: Awaited<ReturnType<typeof versions>>) =>
     snapshot(kind, id, v, manageDesign);
   const guardDesign = (kind: Kind, before: unknown, after: unknown) => {

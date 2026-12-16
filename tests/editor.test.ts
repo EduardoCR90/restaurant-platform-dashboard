@@ -1557,3 +1557,172 @@ it('keeps new semantic colors when an older editor saves and enforces Super Admi
   expect(f.docs.get(`drafts.${id}`)?.theme).toEqual({ preset: 'casual', colors: {} });
   expect(f.docs.get(id)?.theme).toEqual(theme);
 });
+
+describe('publicación de identidad y marca del restaurante', () => {
+  const id = 'restaurant-settings';
+  const base = { restaurantId, kind: 'settings', id };
+  const scope = 'appearance';
+  const legacy = {
+    _id: id,
+    _type: 'settings',
+    _rev: 'pub',
+    name: 'Piloto de ensayo',
+    email: '',
+    phone: '',
+    address: '',
+    hours: [],
+    translations: [{ language: 'en', fields: [] }],
+  };
+  type Result = { draftRev: string | null; publishedRev: string; appearanceDraft: boolean };
+  async function scoped(f: ReturnType<typeof fakeStore>, action: string, values: object = {}) {
+    return (await executeContent({ ...base, scope, action, ...values }, f.deps)) as Result;
+  }
+
+  it('publica paleta parcial en contacto legado y conserva el borrador paralelo y sus traducciones', async () => {
+    const f = fakeStore();
+    f.docs.set(id, legacy);
+    f.docs.set('drafts.' + id, {
+      ...legacy,
+      _id: 'drafts.' + id,
+      _rev: 'contact-draft',
+      email: 'contact@example.org',
+    });
+    expect(await scoped(f, 'get')).toMatchObject({ appearanceDraft: false });
+    const saved = await scoped(f, 'save', {
+      draftRev: 'contact-draft',
+      publishedRev: 'pub',
+      document: { theme: { colors: { accent: '#222222' } }, phone: 'no pertenece a apariencia' },
+    });
+    expect(saved.appearanceDraft).toBe(true);
+    await expect(
+      scoped(f, 'publish', { draftRev: 'contact-draft', publishedRev: 'pub' }),
+    ).rejects.toMatchObject({ status: 409 });
+    const result = await scoped(f, 'publish', {
+      draftRev: saved.draftRev,
+      publishedRev: saved.publishedRev,
+    });
+    expect(result).toMatchObject({ appearanceDraft: false, draftRev: expect.any(String) });
+    expect(f.docs.get(id)).toMatchObject({
+      email: '',
+      phone: '',
+      address: '',
+      hours: [],
+      translations: legacy.translations,
+      theme: { colors: { accent: '#222222' } },
+    });
+    expect(f.docs.get('drafts.' + id)?.email).toBe('contact@example.org');
+    await expect(
+      executeContent(
+        {
+          ...base,
+          action: 'publish',
+          draftRev: result.draftRev,
+          publishedRev: result.publishedRev,
+        },
+        f.deps,
+      ),
+    ).rejects.toMatchObject({
+      issues: expect.arrayContaining([
+        expect.objectContaining({ path: ['phone'] }),
+        expect.objectContaining({ path: ['hours'] }),
+      ]),
+    });
+  });
+
+  it('publica logo, lo reemplaza y restaura la marca genérica sin eliminar sus activos', async () => {
+    const f = fakeStore();
+    f.docs.set(id, legacy);
+    let current = await scoped(f, 'get');
+    for (const reference of ['image-one-160x128-png', 'image-two-256x64-png', null]) {
+      if (reference)
+        f.docs.set(reference, { _id: reference, _type: 'sanity.imageAsset', _rev: 'image' });
+      const logo = reference
+        ? {
+            _type: 'editorialImage',
+            asset: { _type: 'reference', _ref: reference },
+            alt: 'Logo de ensayo',
+          }
+        : null;
+      const saved = await scoped(f, 'save', {
+        publishedRev: current.publishedRev,
+        draftRev: current.draftRev,
+        document: { logo },
+      });
+      current = await scoped(f, 'publish', {
+        publishedRev: saved.publishedRev,
+        draftRev: saved.draftRev,
+      });
+      expect(f.docs.get(id)?.logo).toEqual(logo ?? undefined);
+      expect(f.docs.has('drafts.' + id)).toBe(false);
+    }
+    expect(f.docs.has('image-one-160x128-png')).toBe(true);
+    expect(f.docs.has('image-two-256x64-png')).toBe(true);
+  });
+
+  it('mantiene una imagen social personalizada al publicar un logo y permite restaurar la herencia', async () => {
+    const f = fakeStore();
+    const ref = 'image-customsocial-1200x630-png';
+    const socialImage = {
+      _type: 'editorialImage',
+      asset: { _type: 'reference', _ref: ref },
+      alt: 'Imagen para compartir',
+    };
+    f.docs.set(ref, { _id: ref, _rev: 'asset', _type: 'sanity.imageAsset' });
+    f.docs.set(id, { ...legacy, socialImage });
+    const asset = 'image-logo-160x128-png';
+    f.docs.set(asset, { _id: asset, _rev: 'asset', _type: 'sanity.imageAsset' });
+    const logo = {
+      _type: 'editorialImage',
+      asset: { _type: 'reference', _ref: asset },
+      alt: 'Logo de ensayo',
+    };
+    const saved = await scoped(f, 'save', {
+      publishedRev: 'pub',
+      draftRev: null,
+      document: { logo },
+    });
+    const published = await scoped(f, 'publish', {
+      publishedRev: saved.publishedRev,
+      draftRev: saved.draftRev,
+    });
+    expect(f.docs.get(id)?.socialImage).toEqual(socialImage);
+    const reset = await scoped(f, 'save', {
+      publishedRev: published.publishedRev,
+      draftRev: null,
+      document: { socialImage: null },
+    });
+    await scoped(f, 'publish', { publishedRev: reset.publishedRev, draftRev: reset.draftRev });
+    expect(f.docs.get(id)?.socialImage).toBeUndefined();
+    expect(f.docs.get(id)?.logo).toEqual(logo);
+    expect(f.docs.has(ref)).toBe(true);
+  });
+
+  it('descarta solo identidad y exige Super Admin y autorización de tenant', async () => {
+    const f = fakeStore();
+    f.docs.set(id, legacy);
+    f.docs.set('drafts.' + id, {
+      ...legacy,
+      _id: 'drafts.' + id,
+      _rev: 'draft',
+      phone: 'pendiente',
+      theme: { colors: { accent: '#555555' } },
+    });
+    const request = { ...base, scope, action: 'discard', draftRev: 'draft', publishedRev: 'pub' };
+    await expect(
+      executeContent(request, { ...f.deps, canManageDesign: async () => false }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      executeContent(request, {
+        ...f.deps,
+        authorize: async () => {
+          throw new HttpError(403, 'Fuera del restaurante');
+        },
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(f.mutate).not.toHaveBeenCalled();
+    await scoped(f, 'discard', { draftRev: 'draft', publishedRev: 'pub' });
+    expect(f.docs.get('drafts.' + id)?.phone).toBe('pendiente');
+    expect(f.docs.get('drafts.' + id)?.theme).toBeUndefined();
+    expect(f.docs.get(id)?._rev).toBe('pub');
+  });
+});

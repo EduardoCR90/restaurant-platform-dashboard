@@ -1739,6 +1739,7 @@ test('Super Admin guarda, publica y restablece una personalización del restaura
     kind: 'settings',
     visualContractVersion: 2,
     semanticPalette: true,
+    appearanceDraft: false,
     provisionedPreset: 'casual',
     permissions: { contractVersion: 1, manageDesign: true, designDraft: false },
     draftRev: null as string | null,
@@ -1762,7 +1763,8 @@ test('Super Admin guarda, publica y restablece una personalización del restaura
     expect(input.kind).toBe('settings');
     if (input.action === 'save') {
       expect(input.publishedRev).toBe(snapshot.publishedRev);
-      expect(input.document.email).toBe('pilot@example.test');
+      expect(input.scope).toBe('appearance');
+      expect(input.document.email).toBeUndefined();
       snapshot = { ...snapshot, draftRev: 'draft', document: input.document };
     }
     if (input.action === 'publish') {
@@ -1770,7 +1772,7 @@ test('Super Admin guarda, publica y restablece una personalización del restaura
       published = snapshot.document;
       snapshot = { ...snapshot, draftRev: null, publishedRev: 'published-again' };
     }
-    await route.fulfill({ json: snapshot });
+    await route.fulfill({ json: { ...snapshot, appearanceDraft: !!snapshot.draftRev } });
   });
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto(`/administration/settings?restaurante=${b}`);
@@ -2173,4 +2175,17 @@ test('la carta informa de que falta una URL pública y no ofrece descargas incom
     qr.getByText('El QR estará disponible cuando la web tenga una dirección pública verificada.'),
   ).toBeVisible();
   await expect(qr.getByText('Descargar PNG')).toHaveCount(0);
+});
+
+test('un módulo obsoleto ofrece recarga voluntaria sin recargar la pestaña', async ({ page }) => {
+  await mockedWorkspace(page);
+  await page.route('**/src/features/content/ContentPages.tsx*', (route) => route.abort());
+  let navigations = 0;
+  page.on('request', (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) navigations++;
+  });
+  await page.goto('/content/dish');
+  await expect(page.getByText('Esta sección necesita actualizarse')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Recargar página' })).toBeVisible();
+  expect(navigations).toBe(1);
 });

@@ -184,7 +184,10 @@ Deno.serve(
       );
     }
     let result: unknown;
-    if (input.action === 'publish' || input.action === 'restore') {
+    if (
+      (input.action === 'publish' && input.scope !== 'appearance') ||
+      input.action === 'restore'
+    ) {
       const store = await dependencies.authorize(input.restaurantId);
       const session = translationSession(admin, input.restaurantId, user.id);
       result = await session.locked(async (lease) => {

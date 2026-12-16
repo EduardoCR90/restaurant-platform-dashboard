@@ -1,3 +1,4 @@
+import { ImageField } from './Fields';
 import { LogoPicker } from './LogoPicker';
 import { logoBase64 } from './logo-file';
 import { sanityBrandingAsset } from './branding-assets';
@@ -15,6 +16,7 @@ import { canWithdraw, editorialState, editorialLabels } from '../../../shared/ed
 import { useEffect, useState, useRef, useCallback, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useLocation } from 'react-router-dom';
 import {
+  appearanceFields,
   originalCompositionSlugs,
   kindSchema,
   singletonIds,
@@ -294,9 +296,12 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
         : ctx.contentAllowed;
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [pendingLogo, setPendingLogo] = useState<Blob | null>(null);
+  const scope = appearanceTarget ? ('appearance' as const) : undefined;
   const [preparingLogo, setPreparingLogo] = useState(false);
   const [document, setDocument] = useState<JsonRecord>({});
   const [options, setOptions] = useState<ReferenceOptions>({ category: [], dish: [] });
+  const hasDraft = scope ? snapshot?.appearanceDraft === true : !!snapshot?.draftRev;
+  const appearanceUnavailable = !!scope && snapshot?.appearanceDraft === undefined;
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [trackedPublication, setTrackedPublication] = useState<string>();
@@ -341,7 +346,7 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
         kind === 'page' ? contentApi.list({ restaurantId, action: 'list', kind: 'dish' }) : [],
         id === 'new'
           ? Promise.resolve(null)
-          : contentApi.document({ restaurantId, action: 'get', kind: kind!, id: id! }),
+          : contentApi.document({ restaurantId, action: 'get', scope, kind: kind!, id: id! }),
       ]);
       if (active) {
         setOptions({
@@ -367,7 +372,7 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
     return () => {
       active = false;
     };
-  }, [kind, id, restaurant, allowed, version, setDirty]);
+  }, [kind, id, restaurant, allowed, version, setDirty, scope]);
   useEffect(() => {
     if (!loading && location.hash === '#horarios')
       window.document.getElementById('horarios')?.scrollIntoView({ block: 'start' });
@@ -402,6 +407,7 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
     if (
       busy ||
       preparingLogo ||
+      appearanceUnavailable ||
       loading ||
       !dirty ||
       !kind ||
@@ -416,7 +422,13 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
     setError('');
     setMessage('');
     try {
-      const valid = validateContent(kind, document, 'draft');
+      const valid = scope
+        ? Object.fromEntries(
+            appearanceFields
+              .filter((field) => field in document)
+              .map((field) => [field, document[field]]),
+          )
+        : validateContent(kind, document, 'draft');
       if (pendingLogo) {
         const asset = await contentApi.uploadLogo(restaurant.id, await logoBase64(pendingLogo));
         valid.logo = {
@@ -430,6 +442,7 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
           ? {
               restaurantId: restaurant.id,
               action: 'save',
+              scope,
               visualContractVersion: 2,
               ...(kind === 'settings' && snapshot.semanticPalette
                 ? { paletteContractVersion: 1 }
@@ -471,9 +484,10 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
     }
   }
   async function publish() {
-    if (busy || preparingLogo || !kind || !restaurant || !snapshot?.draftRev || dirty) return;
+    if (busy || preparingLogo || !hasDraft || !kind || !restaurant || !snapshot?.draftRev || dirty)
+      return;
     try {
-      validateContent(kind, document);
+      if (!scope) validateContent(kind, document);
     } catch (reason) {
       setMessage('');
       showError(reason, 'No se puede publicar este borrador.');
@@ -487,7 +501,7 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
       !window.confirm(
         '¿Publicar este borrador? Los cambios aparecerán cuando la web termine de actualizarse.' +
           allergenReview +
-          (appearanceTarget ? ' Se publicará el borrador completo de Datos y horarios.' : ''),
+          (scope ? ' Se publicarán solo la apariencia y la marca.' : ''),
       )
     )
       return;
@@ -504,6 +518,7 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
       const next = await contentApi.document({
         restaurantId: restaurant.id,
         action: 'publish',
+        scope,
         operationId,
         kind,
         id: snapshot.id,
@@ -560,11 +575,11 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
     }
   }
   async function editorialAction(action: 'discard' | 'withdraw' | 'restore') {
-    if (busy || preparingLogo || !restaurant || !kind || !id) return;
+    if (busy || preparingLogo || appearanceUnavailable || !restaurant || !kind || !id) return;
     const text =
       action === 'discard'
-        ? snapshot?.draftRev
-          ? snapshot.publishedRev
+        ? hasDraft
+          ? snapshot?.publishedRev
             ? '¿Descartar el borrador y los cambios locales? Se conservará la versión publicada.'
             : '¿Descartar este documento nunca publicado? Se eliminará únicamente su borrador y los cambios locales.'
           : '¿Descartar los cambios locales sin guardar?'
@@ -575,7 +590,8 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
               : '')
           : '¿Volver a publicar? Se incorporará el borrador guardado, si existe. Los cambios aparecerán cuando la web termine de actualizarse.';
     if (!window.confirm(text)) return;
-    if (action === 'discard' && !snapshot?.draftRev) {
+    if (action === 'discard' && !hasDraft) {
+      setPendingLogo(null);
       setDocument(baseline.current);
       setDirty(false);
       setMessage('Cambios locales descartados.');
@@ -600,7 +616,7 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
     try {
       const next =
         action === 'discard'
-          ? (await contentApi.discard({ ...request, action })).snapshot
+          ? (await contentApi.discard({ ...request, action, scope })).snapshot
           : await contentApi.document({ ...request, action, operationId });
       if (!mounted.current) return;
       setPendingLogo(null);
@@ -674,7 +690,7 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
           {snapshot && (snapshot.draftRev || snapshot.publishedRev)
             ? editorialLabels[
                 editorialState({
-                  draft: !!snapshot.draftRev,
+                  draft: hasDraft,
                   published: !!snapshot.publishedRev,
                   withdrawn: snapshot.withdrawn,
                 })
@@ -700,7 +716,7 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
             <span className="muted">
               {dirty
                 ? 'Cambios sin guardar. La web todavía no cambia.'
-                : snapshot?.draftRev
+                : hasDraft
                   ? 'Borrador guardado'
                   : 'Sin cambios locales'}
             </span>
@@ -708,7 +724,7 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
           {snapshot?.withdrawn && snapshot.draftRev && (
             <p>Hay cambios guardados pendientes. Volver a publicar incorporará ese borrador.</p>
           )}
-          {!!snapshot?.publishedRev && !!snapshot.draftRev && !snapshot.withdrawn && (
+          {!scope && !!snapshot?.publishedRev && !!snapshot.draftRev && !snapshot.withdrawn && (
             <p>Publica o descarta el borrador pendiente antes de retirar el contenido.</p>
           )}
           <p className="muted">
@@ -733,27 +749,71 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
                   />
                 )}
                 <fieldset disabled={busy}>
-                  {appearanceTarget && snapshot?.permissions?.manageDesign === true && (
-                    <LogoPicker
-                      value={pendingLogo}
-                      current={sanityBrandingAsset(
-                        document.logo,
-                        ctx.data?.integrations.find(
-                          (item) => item.restaurant_id === restaurant?.id,
-                        ),
-                      )}
-                      disabled={busy}
-                      onBusy={setPreparingLogo}
-                      onChange={(logo) => {
-                        setPendingLogo(logo);
-                        setDirty(
-                          !!logo || JSON.stringify(document) !== JSON.stringify(baseline.current),
-                        );
-                      }}
-                    />
-                  )}
+                  {scope &&
+                    !appearanceUnavailable &&
+                    snapshot?.permissions?.manageDesign === true && (
+                      <fieldset>
+                        <LogoPicker
+                          value={pendingLogo}
+                          current={sanityBrandingAsset(
+                            document.logo,
+                            ctx.data?.integrations.find(
+                              (item) => item.restaurant_id === restaurant?.id,
+                            ),
+                          )}
+                          disabled={busy}
+                          onBusy={setPreparingLogo}
+                          onChange={(logo) => {
+                            setPendingLogo(logo);
+                            setDirty(
+                              !!logo ||
+                                JSON.stringify(document) !== JSON.stringify(baseline.current),
+                            );
+                          }}
+                        />
+                        {document.logo != null && !pendingLogo && (
+                          <button type="button" onClick={() => change({ ...document, logo: null })}>
+                            Restablecer logotipo de CodeCanario
+                          </button>
+                        )}
+                      </fieldset>
+                    )}
+                  {scope &&
+                    !appearanceUnavailable &&
+                    snapshot?.permissions?.manageDesign === true && (
+                      <fieldset>
+                        <legend>Imagen social predeterminada</legend>
+                        <p>
+                          La web comparte el logotipo cuando no tiene una imagen social
+                          personalizada.
+                        </p>
+                        <ImageField
+                          restaurantId={restaurant?.id}
+                          value={document.socialImage}
+                          removable
+                          restoreLabel="Usar logotipo del restaurante"
+                          onBusy={setPreparingLogo}
+                          onChange={(socialImage) => change({ ...document, socialImage })}
+                        />
+                      </fieldset>
+                    )}
+                  {scope &&
+                    !snapshot?.publishedRev &&
+                    snapshot &&
+                    (ctx.restaurant?.id === restaurant?.id ? (
+                      <Link to="/content/settings/restaurant-settings">
+                        Completar y publicar Datos y horarios
+                      </Link>
+                    ) : (
+                      <p>
+                        Selecciona este restaurante en el selector y abre Datos y horarios para
+                        publicar su ficha inicial.
+                      </p>
+                    ))}
                   {appearanceTarget ? (
-                    snapshot?.permissions?.manageDesign === true && snapshot.semanticPalette ? (
+                    !appearanceUnavailable &&
+                    snapshot?.permissions?.manageDesign === true &&
+                    snapshot.semanticPalette ? (
                       <ThemeEditor
                         value={document.theme}
                         onChange={(theme) => change({ ...document, theme })}
@@ -836,7 +896,10 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
                   )}
                 </fieldset>
                 <div className="save-bar">
-                  <button className="primary" disabled={busy || preparingLogo || !dirty}>
+                  <button
+                    className="primary"
+                    disabled={busy || preparingLogo || appearanceUnavailable || !dirty}
+                  >
                     Guardar borrador
                   </button>
                   {!snapshot?.withdrawn && (
@@ -846,15 +909,16 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
                         busy ||
                         preparingLogo ||
                         dirty ||
-                        !snapshot?.draftRev ||
-                        (!!snapshot.permissions?.designDraft && !snapshot.permissions.manageDesign)
+                        !hasDraft ||
+                        (!!snapshot?.permissions?.designDraft &&
+                          !snapshot?.permissions?.manageDesign)
                       }
                       onClick={() => void publish()}
                     >
                       Publicar cambios ↗
                     </button>
                   )}
-                  {(dirty || snapshot?.draftRev) && (
+                  {(dirty || hasDraft) && (
                     <button
                       type="button"
                       disabled={
