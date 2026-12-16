@@ -453,7 +453,6 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
       setPendingLogo(null);
       baseline.current = normalizeDocument(kind, next.document);
       setDocument(baseline.current);
-      setPendingLogo(null);
       setDirty(false);
       setMessage(draftSaved);
       finish();
@@ -472,7 +471,7 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
     }
   }
   async function publish() {
-    if (busy || !kind || !restaurant || !snapshot?.draftRev || dirty) return;
+    if (busy || preparingLogo || !kind || !restaurant || !snapshot?.draftRev || dirty) return;
     try {
       validateContent(kind, document);
     } catch (reason) {
@@ -845,6 +844,7 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
                       type="button"
                       disabled={
                         busy ||
+                        preparingLogo ||
                         dirty ||
                         !snapshot?.draftRev ||
                         (!!snapshot.permissions?.designDraft && !snapshot.permissions.manageDesign)

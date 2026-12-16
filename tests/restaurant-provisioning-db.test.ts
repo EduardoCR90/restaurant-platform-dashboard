@@ -49,7 +49,7 @@ beforeAll(async () => {
     '20261210215728_native_web_analytics.sql',
     '20261210224705_analytics_private_transport.sql',
     '20261214131000_restaurant_web_summary.sql',
-    '20261215120000_restaurant_pending_logo.sql',
+    '20261216091353_restaurant_pending_logo.sql',
   ])
     await db.exec(await readFile(`supabase/migrations/${migration}`, 'utf8'));
   await db.exec(`insert into auth.users values('${admin}','admin@example.com'),('${client}','client@example.com'),('${outsider}','other@example.com');
