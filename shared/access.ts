@@ -13,38 +13,23 @@ export const moduleKey = z.enum(moduleKeys);
 export type ModuleKey = z.infer<typeof moduleKey>;
 export const roles = ['restaurant_owner', 'restaurant_manager', 'restaurant_staff'] as const;
 export type Role = (typeof roles)[number];
-const commercialModuleKey = moduleKey.exclude(['analytics']);
-export const modules = moduleKeys
-  .map((key, i) => ({
-    key,
-    name: [
-      'Contenido y carta',
-      'Reservas',
-      'Turnos de personal',
-      'Carta QR',
-      'Eventos',
-      'Analítica',
-      'Blog',
-    ][i],
-    description: [
-      'Páginas, bloques, imágenes y propuestas gastronómicas.',
-      'Gestiona la disponibilidad de mesas.',
-      'Organiza al equipo.',
-      'La carta siempre a mano.',
-      'Experiencias y encuentros.',
-      'Entiende la actividad del negocio.',
-      'Publica noticias y novedades del restaurante.',
-    ][i],
-    implemented: key === 'content_management' || key === 'blog',
-    roles: ['restaurant_owner', 'restaurant_manager'] as readonly Role[],
-    routes:
-      key === 'content_management'
-        ? ['/content', '/menu']
-        : key === 'blog'
-          ? ['/content/post']
-          : [],
-  }))
-  .filter(({ key }) => key !== 'analytics');
+const commercialModuleKey = z.literal('blog');
+export const modules = [
+  {
+    key: 'content_management',
+    name: 'Carta y contenido',
+    description: 'Edita la carta, el código QR, las páginas y los horarios.',
+    included: true,
+    routes: ['/content/dish', '/content/category'],
+  },
+  {
+    key: 'blog',
+    name: 'Blog',
+    description: 'Publica noticias y novedades del restaurante.',
+    included: false,
+    routes: ['/content/post'],
+  },
+] as const;
 export function canUseContent(
   role: Role | null,
   admin: boolean,
@@ -103,7 +88,7 @@ export const adminRequest = z.discriminatedUnion('operation', [
     payload: z.object({
       restaurant_id: restaurantId,
       user_id: z.uuid(),
-      role: z.enum(roles),
+      role: z.literal('restaurant_owner'),
       status: z.enum(['invited', 'active', 'suspended']),
     }),
   }),
@@ -128,6 +113,10 @@ export const adminRequest = z.discriminatedUnion('operation', [
   }),
   z.object({
     operation: z.literal('invite'),
-    payload: z.object({ restaurant_id: restaurantId, email: z.email(), role: z.enum(roles) }),
+    payload: z.object({
+      restaurant_id: restaurantId,
+      email: z.email(),
+      role: z.literal('restaurant_owner'),
+    }),
   }),
 ]);

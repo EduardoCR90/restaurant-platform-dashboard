@@ -2,7 +2,7 @@ import { AccessDenied } from '../../components/AccessDenied';
 import { StatusBanner } from '../../components/StatusBanner';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { adminRequest, modules, roles, type ModuleKey } from '../../../shared/access';
+import { adminRequest, modules, type ModuleKey } from '../../../shared/access';
 import type { RestaurantProvisioningJob } from '../../../shared/restaurant-provisioning';
 import { removalClosed, type RemovalJob } from '../../../shared/restaurant-removal';
 import { Feedback } from '../../components/Feedback';
@@ -29,11 +29,6 @@ const statusHelp = {
   pending: 'Los clientes no pueden gestionar el contenido hasta que se active el restaurante.',
   suspended:
     'Se bloquea el acceso editorial. Suspender un restaurante no retira por sí solo la web ya publicada.',
-};
-const roleLabels = {
-  restaurant_owner: 'Propietario',
-  restaurant_manager: 'Responsable',
-  restaurant_staff: 'Personal',
 };
 const statuses = Object.entries(statusLabels);
 
@@ -187,55 +182,61 @@ function ModuleList({
   }
   return (
     <ul className="admin-modules">
-      {modules
-        .filter((module) => module.implemented)
-        .map((module) => {
-          const granted = data.entitlements.some(
-            (item) => item.restaurant_id === id && item.module_key === module.key && item.granted,
-          );
-          const enabled = data.modules.some(
-            (item) => item.restaurant_id === id && item.module_key === module.key && item.enabled,
-          );
+      {modules.map((module) => {
+        if (module.included)
           return (
             <li key={module.key}>
               <h3>{module.name}</h3>
               <p>{module.description}</p>
-              <div className="admin-badges">
-                <span className="admin-badge">Disponible</span>
-                <span className="admin-badge" data-tone={granted ? 'success' : undefined}>
-                  {granted ? 'Acceso concedido' : 'Sin acceso concedido'}
-                </span>
-                <span className="admin-badge" data-tone={enabled ? 'success' : undefined}>
-                  {enabled ? 'Activado' : 'Desactivado'}
-                </span>
-              </div>
-              <div className="button-row">
-                {(!granted || !enabled) && (
-                  <button
-                    type="button"
-                    disabled={!!working}
-                    onClick={() => void change(module.key, { granted: !granted })}
-                  >
-                    {granted ? 'Retirar acceso' : 'Conceder acceso'}
-                  </button>
-                )}
-                {granted && (
-                  <button
-                    type="button"
-                    disabled={!!working}
-                    onClick={() => void change(module.key, { enabled: !enabled })}
-                  >
-                    {enabled ? 'Desactivar módulo' : 'Activar módulo'}
-                  </button>
-                )}
-              </div>
-              {working === module.key && <StatusBanner tone="progress" title="Guardando…" busy />}
-              {feedback?.key === module.key && (
-                <Feedback error={feedback.error} message={feedback.message} />
-              )}
+              <p>Incluida en todos los nuevos restaurantes.</p>
             </li>
           );
-        })}
+        const granted = data.entitlements.some(
+          (item) => item.restaurant_id === id && item.module_key === module.key && item.granted,
+        );
+        const enabled = data.modules.some(
+          (item) => item.restaurant_id === id && item.module_key === module.key && item.enabled,
+        );
+        return (
+          <li key={module.key}>
+            <h3>{module.name}</h3>
+            <p>{module.description}</p>
+            <div className="admin-badges">
+              <span className="admin-badge">Disponible</span>
+              <span className="admin-badge" data-tone={granted ? 'success' : undefined}>
+                {granted ? 'Acceso concedido' : 'Sin acceso concedido'}
+              </span>
+              <span className="admin-badge" data-tone={enabled ? 'success' : undefined}>
+                {enabled ? 'Activado' : 'Desactivado'}
+              </span>
+            </div>
+            <div className="button-row">
+              {(!granted || !enabled) && (
+                <button
+                  type="button"
+                  disabled={!!working}
+                  onClick={() => void change(module.key, { granted: !granted })}
+                >
+                  {granted ? 'Retirar acceso' : 'Conceder acceso'}
+                </button>
+              )}
+              {granted && (
+                <button
+                  type="button"
+                  disabled={!!working}
+                  onClick={() => void change(module.key, { enabled: !enabled })}
+                >
+                  {enabled ? 'Desactivar módulo' : 'Activar módulo'}
+                </button>
+              )}
+            </div>
+            {working === module.key && <StatusBanner tone="progress" title="Guardando…" busy />}
+            {feedback?.key === module.key && (
+              <Feedback error={feedback.error} message={feedback.message} />
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -391,17 +392,6 @@ export function AdminPage({
             attention={provisioningAttention}
           >
             <RestaurantProvisioningPanel onJobs={setProvisioningJobs} />
-            <AdminForm
-              operation="restaurant"
-              title="Crear solo la ficha interna"
-              action="Crear ficha"
-              reload={ctx.reload}
-              fields={[
-                { name: 'name', label: 'Nombre' },
-                { name: 'slug', label: 'Identificador para la URL' },
-                { name: 'status', label: 'Estado inicial', options: statuses },
-              ]}
-            />
           </Section>
           {restaurant && (
             <>
@@ -422,30 +412,6 @@ export function AdminPage({
                     <p>
                       <Link to="/administration/users">Gestionar usuarios e invitaciones ↗</Link>
                     </p>
-                    <AdminForm
-                      key={target}
-                      operation="membership"
-                      title="Actualizar una asignación por identificador"
-                      fixed={fixed}
-                      reload={ctx.reload}
-                      fields={[
-                        { name: 'user_id', label: 'Identificador del usuario' },
-                        {
-                          name: 'role',
-                          label: 'Rol',
-                          options: roles.map((role) => [role, roleLabels[role]]),
-                        },
-                        {
-                          name: 'status',
-                          label: 'Acceso',
-                          options: [
-                            ['active', 'Activo'],
-                            ['invited', 'Invitado'],
-                            ['suspended', 'Suspendido'],
-                          ],
-                        },
-                      ]}
-                    />
                   </>
                 ) : (
                   <p>

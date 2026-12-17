@@ -1,3 +1,6 @@
+import { verifiedDns } from '../_shared/pages-dns.ts';
+import { pagesDnsRecords, validateDomain, platformDomain } from '../../../shared/pages-domain.ts';
+import { modules as moduleCatalog } from '../../../shared/access.ts';
 import { provisionRestaurantLogo } from '../../../shared/provisioning-logo.ts';
 import { validateRestaurantLogo } from '../../../shared/restaurant-logo.ts';
 import { legacyPresetNames } from '../../../shared/visual.ts';
@@ -15,6 +18,7 @@ import { describeDomain } from '../../../shared/pages-readiness.ts';
 import { githubManagement, githubProvisioningConfiguration } from '../_shared/github-management.ts';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
+  domainInstructions,
   restaurantProvisioningJob,
   restaurantProvisioningList,
   provisioningProgress,
@@ -225,7 +229,7 @@ Deno.serve(
     }
 
     if (input.operation === 'preflight') {
-      const { slug, hostname } = input.payload;
+      const { slug, hostname, mode } = input.payload;
       const results = await Promise.all([
         admin.from('restaurants').select('id').eq('slug', slug).limit(1),
         admin.from('restaurant_provisioning_jobs').select('request_id').eq('slug', slug).limit(1),
@@ -239,61 +243,127 @@ Deno.serve(
               .eq('custom_domain', hostname)
               .limit(1)
           : null,
+        hostname
+          ? admin
+              .from('restaurant_websites')
+              .select('restaurant_id')
+              .eq('custom_domain', hostname)
+              .limit(1)
+          : null,
+        hostname
+          ? admin
+              .from('website_deployments')
+              .select('id')
+              .eq('site_url', `https://${hostname}/`)
+              .limit(1)
+          : null,
       ]);
       if (results.some((result) => result?.error)) databaseFailure();
+      const target = hostname
+        ? `${githubProvisioningConfiguration(environment).owner.toLowerCase()}.github.io`
+        : undefined;
       return {
         semanticPalette: true,
         slugTaken: results.slice(0, 2).some((result) => !!result?.data?.length),
         domainTaken: results.slice(2).some((result) => !!result?.data?.length),
+        records:
+          hostname && target ? pagesDnsRecords(hostname, mode ?? 'subdomain', target) : undefined,
       };
     }
-    if (input.operation === 'domain_check') {
-      const { data, error } = await admin.rpc('admin_restaurant_progress', {
+    const normalizedDomainMode = (host: string, mode: 'apex' | 'subdomain') =>
+      host.endsWith('.' + platformDomain) ? 'subdomain' : mode;
+    if (input.operation === 'domain_configure') {
+      const { restaurant_id, hostname, mode } = input.payload;
+      const { data: deployment, error: lookupError } = await admin
+        .from('website_deployments')
+        .select('repository')
+        .eq('restaurant_id', restaurant_id)
+        .eq('enabled', true)
+        .maybeSingle();
+      if (lookupError) databaseFailure();
+      if (!deployment)
+        throw new HttpError(409, 'Solo puedes configurar el dominio de una web ya desplegada.');
+      const target = deployment.repository.split('/')[0].toLowerCase() + '.github.io';
+      const domainMode = normalizedDomainMode(hostname, mode);
+      const { data, error } = await admin.rpc('admin_prepare_website_domain', {
         actor: user.id,
-        request: input.payload.request_id,
+        restaurant: restaurant_id,
+        host: hostname,
+        kind: domainMode,
+        dns_target: target,
+        dns_records: pagesDnsRecords(hostname, domainMode, target),
       });
-      if (error) databaseFailure();
-      if (!data) throw new HttpError(404, 'No se encontró el alta.');
-      const { job } = provisioningProgress.parse(data);
-      if (!job.dns || !job.repository)
-        throw new HttpError(409, 'El alta todavía no tiene un dominio para verificar.');
-      const { hostname, status, records } = job.dns;
-      try {
-        const gh = githubManagement(githubProvisioningConfiguration(environment));
-        const pages = await gh.getPages(job.repository);
-        let dns: boolean | null = null;
-        if (pages?.cname === hostname && pages.https_certificate?.state !== 'approved') {
-          const answers = await Promise.race([
-            Promise.allSettled(
-              [...new Set(records.map((record) => record.type))].map(async (type) => ({
-                type,
-                values: await Deno.resolveDns(hostname, type),
-              })),
-            ),
-            new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
-          ]);
-          if (answers) {
-            const values = answers.flatMap((answer) =>
-              answer.status === 'fulfilled' ? answer.value.values : [],
-            );
-            if (values.length)
-              dns = records.some((record) =>
-                values.some((value) => value.replace(/\.$/, '').toLowerCase() === record.value),
-              );
-            else if (
-              answers.every(
-                (answer) => answer.status === 'rejected' && answer.reason?.name === 'NotFound',
-              )
-            )
-              dns = false;
-          }
-        }
-        return describeDomain(hostname, status === 'verified', pages, dns);
-      } catch {
-        return describeDomain(hostname, status === 'verified', null, null);
+      if (error || !data)
+        throw new HttpError(
+          error?.code === '23505' ? 409 : 422,
+          error?.code === '23505'
+            ? 'El dominio pertenece a otro restaurante o alta.'
+            : 'No se pudo registrar el dominio para esta web activa.',
+        );
+      return domainInstructions.parse(data);
+    }
+    if (
+      input.operation === 'domain_check' ||
+      input.operation === 'website_domain_status' ||
+      input.operation === 'website_domain_publish'
+    ) {
+      let domain;
+      let repository;
+      if (input.operation === 'domain_check') {
+        const { data, error } = await admin.rpc('admin_restaurant_progress', {
+          actor: user.id,
+          request: input.payload.request_id,
+        });
+        if (error) databaseFailure();
+        if (!data) throw new HttpError(404, 'No se encontró el alta.');
+        const { job } = provisioningProgress.parse(data);
+        domain = job.dns;
+        repository = job.repository;
+      } else {
+        const id = input.payload.restaurant_id;
+        const [registered, deployed] = await Promise.all([
+          admin
+            .from('restaurant_domains')
+            .select('hostname,mode,target,status,records')
+            .eq('restaurant_id', id)
+            .maybeSingle(),
+          admin
+            .from('website_deployments')
+            .select('repository')
+            .eq('restaurant_id', id)
+            .eq('enabled', true)
+            .maybeSingle(),
+        ]);
+        if (registered.error || deployed.error) databaseFailure();
+        domain = registered.data ? domainInstructions.parse(registered.data) : null;
+        repository = deployed.data?.repository;
       }
+      if (!domain || !repository)
+        throw new HttpError(409, 'La web todavía no tiene un dominio para verificar.');
+      const { hostname, status, records } = domain;
+      const gh = githubManagement({
+        ...githubProvisioningConfiguration(environment),
+        workflow: 'deploy.yml',
+      });
+      let readiness;
+      try {
+        const pages = await gh.getPages(repository);
+        const dns = pages?.cname === hostname ? await verifiedDns(hostname, records) : null;
+        readiness = describeDomain(hostname, status === 'verified', pages, dns);
+      } catch {
+        readiness = describeDomain(hostname, status === 'verified', null, null);
+      }
+      if (input.operation !== 'website_domain_publish') return readiness;
+      if (readiness.phase !== 'ready_to_deploy')
+        throw new HttpError(
+          409,
+          'La publicación requiere DNS, dominio en GitHub Pages y HTTPS verificados.',
+        );
+      await gh.dispatch(repository, {});
+      return { dispatched: true };
     }
 
+    if (!('request_id' in input.payload)) throw new HttpError(400, 'Operación desconocida.');
     const payload: Record<string, unknown> = { request_id: input.payload.request_id };
     if (input.operation === 'start') {
       const prior = await admin
@@ -346,8 +416,26 @@ Deno.serve(
           409,
           'El diseño seleccionado requiere el template v0.11.0 o posterior.',
         );
+      if (
+        !prior.data &&
+        (input.payload.client_role !== 'restaurant_owner' ||
+          (input.payload.domain &&
+            (!validateDomain(input.payload.domain.hostname) ||
+              input.payload.domain.mode !==
+                normalizedDomainMode(input.payload.domain.hostname, input.payload.domain.mode))))
+      )
+        throw new HttpError(422, 'Revisa el propietario y el dominio del restaurante.');
+      const allowedModules = moduleCatalog.map(({ key, included }) => {
+        const blog = input.payload.modules.find((module) => module.key === key);
+        return {
+          key,
+          granted: included || blog?.granted === true,
+          enabled: included || blog?.enabled === true,
+        };
+      });
       const normalized = {
         ...input.payload,
+        modules: prior.data ? input.payload.modules : allowedModules,
         template,
         client_email: input.payload.client_email.toLowerCase(),
       };
@@ -486,6 +574,17 @@ Deno.serve(
                 const cleared = await pendingLogo(true);
                 if (cleared.error) databaseFailure();
               }
+              if (job.modules.some(({ key, enabled }) => key === 'blog' && enabled)) {
+                await store.mutate([
+                  {
+                    createIfNotExists: {
+                      _id: 'restaurant-blog',
+                      _type: 'blogConfiguration',
+                      enabled: true,
+                    },
+                  },
+                ]);
+              }
               await record(outcome);
             } catch {
               await record('failed');
@@ -502,7 +601,7 @@ Deno.serve(
                     sanity_request_id: job.sanity_request_id,
                     template: job.template,
                     visual: job.visual,
-                    modules: job.modules,
+                    modules: job.modules.filter(({ key }) => key !== 'blog'),
                     ...(job.domain ? { custom_domain: job.domain.hostname } : {}),
                   },
                 }

@@ -79,7 +79,7 @@ const astro = {
   dataset: sanity.dataset,
   template: release,
   visual: job.visual,
-  modules: job.modules,
+  modules: [{ key: 'content_management' as const, granted: true, enabled: true }],
   custom_domain: job.domain!.hostname,
   repository: 'owner/burger-house-restaurant',
   repository_id: '123',

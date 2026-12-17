@@ -1,3 +1,4 @@
+import { WebsiteDomain } from './WebsiteDomain';
 import { useEffect, useState } from 'react';
 import { useRestaurant } from '../restaurants/RestaurantProvider';
 import { adminOperation, loadWebsiteDomain, loadWebsiteVersions } from '../../services/platform';
@@ -13,6 +14,7 @@ export function WebsiteVersions({
   const [catalog, setCatalog] = useState<TemplateRelease[]>([]);
   const [domain, setDomain] = useState<Awaited<ReturnType<typeof loadWebsiteDomain>>>(null);
   const [domainError, setDomainError] = useState('');
+  const [domainLoaded, setDomainLoaded] = useState(false);
   const [choice, setChoice] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -27,10 +29,14 @@ export function WebsiteVersions({
     setCatalog([]);
     setDomain(null);
     setDomainError('');
+    setDomainLoaded(false);
     if (restaurantId) {
       void loadWebsiteDomain(restaurantId)
         .then((value) => {
-          if (active) setDomain(value);
+          if (active) {
+            setDomain(value);
+            setDomainLoaded(true);
+          }
         })
         .catch(() => {
           if (active) setDomainError('No se pudo consultar el dominio.');
@@ -99,30 +105,14 @@ export function WebsiteVersions({
         </p>
       )}
       <Feedback error={domainError} />
-      {domain && (
-        <div>
-          <h3>Dominio personalizado</h3>
-          {domain.status === 'verified' ? (
-            <p>
-              Verificado · <a href={`https://${domain.hostname}/`}>{domain.hostname}</a>
-            </p>
-          ) : (
-            <>
-              <p>{domain.hostname} · Pendiente de verificación</p>
-              <p className="muted">
-                Verifica la propiedad y registra el dominio en GitHub Pages antes de configurar
-                estos registros en tu proveedor DNS.
-              </p>
-              <ul>
-                {domain.records.map((record) => (
-                  <li key={JSON.stringify(record)}>
-                    {record.type} · {record.name} → {record.value}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </div>
+      {restaurantId && domainLoaded && ctx.data?.admin && !readOnly && (
+        <WebsiteDomain key={restaurantId} restaurantId={restaurantId} initialDomain={domain} />
+      )}
+      {domain && readOnly && (
+        <p>
+          {domain.hostname} ·{' '}
+          {domain.status === 'verified' ? 'Verificado' : 'Pendiente de verificación'}
+        </p>
       )}
       <Feedback
         error={error}

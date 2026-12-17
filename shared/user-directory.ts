@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { roles } from './access.ts';
-const assignment = z.object({ restaurant_id: z.uuid(), role: z.enum(roles) }).strict();
+const historicalAssignment = z.object({ restaurant_id: z.uuid(), role: z.enum(roles) }).strict();
+const assignment = historicalAssignment.extend({ role: z.literal('restaurant_owner') });
 export const directoryRequest = z.discriminatedUnion('operation', [
   z
     .object({
@@ -35,7 +36,7 @@ export const directoryRequest = z.discriminatedUnion('operation', [
     .object({
       operation: z.literal('directory_access'),
       payload: assignment
-        .extend({ user_id: z.uuid(), mode: z.enum(['assign', 'role', 'revoke']) })
+        .extend({ user_id: z.uuid(), mode: z.enum(['assign', 'revoke']) })
         .strict(),
     })
     .strict(),
@@ -48,7 +49,7 @@ export const directoryResult = z.object({
       display_name: z.string(),
       status: z.string(),
       confirmed: z.boolean(),
-      memberships: z.array(assignment.extend({ name: z.string(), status: z.string() })),
+      memberships: z.array(historicalAssignment.extend({ name: z.string(), status: z.string() })),
     }),
   ),
   invitations: z.array(

@@ -72,3 +72,23 @@ Los checkpoints de Supabase aceptan una repetición con la misma identidad y evi
 3. En **Settings → Pages**, guarda el dominio. Activa **Enforce HTTPS** cuando GitHub apruebe el certificado.
 4. En **Actions**, ejecuta **Deploy restaurant website** en `main`. El template 0.5.1 toma el host y la ruta base de GitHub Pages al compilar. El dashboard espera el despliegue satisfactorio, el host exacto y el certificado aprobado antes de mostrar la URL definitiva.
 5. Abre la web y accede a **Gestión editorial** desde el alta. Los eventos guardados muestran los checkpoints, fallos e intervenciones manuales. Las altas anteriores a la consola conservan su estado y registran eventos desde su siguiente cambio.
+
+## Alta desde Administración
+
+Abre **Restaurantes → Altas de restaurantes → Crear un restaurante**. El recorrido conserva los datos al retroceder y revisa cada paso antes de avanzar. Después de elegir nombre y correo del propietario, sube el logotipo. Elige uno de los nueve diseños consultando las vistas Inicio y Carta, selecciona el diseño y ajusta la paleta si lo necesitas. Puedes revisar y aplicar las sugerencias de contraste y deshacerlas antes del alta. La Carta y la edición están incluidas. El Blog es opcional; si se elige, el CMS y el acceso editorial se configuran durante el alta. La analítica usa el flujo integrado existente.
+
+La dirección sugerida es `<nombre>.codecanario.com`. El resumen muestra los registros correspondientes al sitio real en GitHub Pages. Crear la solicitud inicia el flujo híbrido de Sanity existente. Si la primera respuesta se interrumpe, el wizard reintenta con el mismo identificador y los mismos datos. Tras recargar, consulta **Seguimiento de altas** antes de iniciar una nueva solicitud.
+
+### Dominio inicial o posterior
+
+1. Puedes completar el alta con la dirección provisional y el DNS pendiente. Ve a **Configuración del restaurante → Dominio y DNS** para reanudarla o registrar posteriormente otra dirección.
+2. En la cuenta de GitHub, verifica la propiedad con el TXT que GitHub indique. Registra el dominio exacto en **Settings → Pages** del repositorio del restaurante.
+3. En el proveedor de DNS, añade las entradas que muestra la plataforma. Los subdominios usan un CNAME hacia la cuenta real de GitHub. Para un dominio raíz se muestran las direcciones A y AAAA de Pages. La plataforma no cambia registros en el registrador.
+4. Activa **Enforce HTTPS** cuando GitHub emita el certificado. Pulsa **Verificar DNS y HTTPS** y después **Publicar dominio**. La dirección que usa el dashboard solo cambia tras un despliegue confirmado con la nueva URL.
+5. Comprueba en la web desplegada Inicio y Carta en cada idioma, canonical, sitemap si está habilitado, hreflang, Open Graph, enlaces internos y la URL del QR. La URL provisional de GitHub Pages puede redirigir según la configuración de Pages. Para conservar un dominio personalizado anterior, comprueba con el proveedor que permite una redirección HTTPS antes de quitar sus registros. El dashboard no garantiza redirecciones entre dominios personalizados.
+
+**Límite comercial**. GitHub Pages es el alojamiento actual para pruebas. Su documentación excluye el uso como alojamiento gratuito para determinadas actividades comerciales y sitios orientados principalmente a transacciones o SaaS. Antes de contratar clientes, confirma que el uso concreto del escaparate está permitido o aprueba otro alojamiento. [Límites oficiales de GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)
+
+### Permisos
+
+Super Admin gestiona las altas, la identidad global, los módulos, el dominio y las asignaciones. Los propietarios editan y publican contenido en los restaurantes asignados. La migración convierte los responsables existentes a propietarios dentro de sus mismos restaurantes. Las asignaciones de personal se conservan suspendidas porque antes no tenían permisos de edición. Una futura asignación a propietario requiere una acción explícita de Super Admin. Se conservan las cuentas y la auditoría.

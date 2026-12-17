@@ -1,3 +1,5 @@
+import { verifiedDns } from '../_shared/pages-dns.ts';
+import { domainInstructions } from '../../../shared/restaurant-provisioning.ts';
 import {
   startAnalyticsForApprovedWebsite,
   syncAnalyticsDomain,
@@ -72,7 +74,7 @@ Deno.serve(
         if (report.phase === 'succeeded' && report.siteUrl) {
           const { data: domain, error: domainError } = await db
             .from('restaurant_domains')
-            .select('hostname,status')
+            .select('hostname,mode,target,status,records')
             .eq('restaurant_id', target.restaurant_id)
             .maybeSingle();
           checkDatabase(domainError);
@@ -87,7 +89,10 @@ Deno.serve(
               const pages = await github.getPages(claims.repository);
               if (
                 pages?.cname === domain.hostname &&
-                pages?.https_certificate?.state === 'approved'
+                pages?.https_enforced === true &&
+                pages?.https_certificate?.state === 'approved' &&
+                (await verifiedDns(domain.hostname, domainInstructions.parse(domain).records)) ===
+                  true
               ) {
                 const result = await db.rpc('report_verified_pages_domain', {
                   target: target.id,
