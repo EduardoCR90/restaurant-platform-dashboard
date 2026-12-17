@@ -148,6 +148,12 @@ it('edita colores independientes y restablece una selección o la paleta complet
   }
   render(<Editor />);
   await userEvent.click(screen.getByText('Personalización de colores', { exact: true }));
+  await userEvent.click(screen.getByText('Colores avanzados', { exact: true }));
+  await userEvent.click(screen.getByRole('button', { name: 'Con foco' }));
+  expect(screen.getByLabelText('Vista previa de la paleta cromática')).toHaveAttribute(
+    'data-color-state',
+    'focus',
+  );
   const background = screen.getByLabelText('Valor de color: Fondo general');
   const appearance = screen.getByLabelText('Valor de color: Texto principal');
   expect(background).toHaveAttribute('placeholder', '#fafafa');
@@ -157,6 +163,6 @@ it('edita colores independientes y restablece una selección o la paleta complet
   await userEvent.click(screen.getByRole('button', { name: 'Restablecer Fondo general' }));
   expect(background).toHaveValue('');
   expect(appearance).toHaveValue('#223344');
-  await userEvent.click(screen.getByRole('button', { name: 'Restablecer toda la paleta' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Usar la paleta del diseño' }));
   expect(screen.getByTestId('palette-value')).toHaveTextContent('{}');
 });

@@ -1,0 +1,56 @@
+/* Portable control styles. The dashboard renders these with the same resolved restaurant tokens. */
+.color-token-primary,
+.color-token-secondary {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  padding: 0.45rem 0.8rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--control-text);
+  background: var(--control-background);
+  border: 1px solid var(--control-border);
+  text-decoration: none;
+}
+.color-token-primary {
+  --control-text: var(--color-button-text);
+  --control-background: var(--color-button-background);
+  --control-border: var(--color-button-border);
+  --control-hover-text: var(--color-button-hover-text);
+  --control-hover-background: var(--color-button-hover-background);
+}
+.color-token-secondary {
+  --control-text: var(--color-secondary-button-text);
+  --control-background: var(--color-secondary-button-background, transparent);
+  --control-border: var(--color-secondary-button-border, transparent);
+  --control-hover-text: var(--color-secondary-button-hover-text);
+  --control-hover-background: var(--color-secondary-button-hover-background, transparent);
+}
+:is(.color-token-primary, .color-token-secondary):hover,
+[data-color-state='hover'] :is(.color-token-primary, .color-token-secondary) {
+  color: var(--control-hover-text);
+  background: var(--control-hover-background);
+}
+.color-token-link {
+  color: var(--color-link);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.color-token-link:hover,
+[data-color-state='hover'] .color-token-link {
+  color: var(--color-link-hover);
+}
+:is(.color-token-primary, .color-token-secondary, .color-token-link):focus-visible,
+[data-color-state='focus'] :is(.color-token-primary, .color-token-secondary, .color-token-link) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+}
+.color-token-rule {
+  border: 0;
+  border-block-start: 1px solid var(--color-separator);
+}
+.color-token-card {
+  color: var(--color-text);
+  background: var(--color-card-background);
+  border: 1px solid var(--color-card-border);
+}

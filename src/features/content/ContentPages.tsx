@@ -563,6 +563,7 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
       baseline.current = normalizeDocument(kind, next.document);
       setDocument(baseline.current);
       setDirty(false);
+      if (scope === 'appearance') ctx.notifyWebsiteChanged(restaurant.id);
       setMessage('Publicación guardada. Puedes seguir la actualización de la web en esta página.');
       toast('La actualización de la web está en curso.');
     } catch (e) {

@@ -18,3 +18,18 @@ test('portable visual contract matches the immutable template release', async ()
     'Do not edit this distribution independently: update the canonical template and its release manifest together.',
   );
 });
+
+test('the playground uses the portable color controls from the registered release', async () => {
+  const root = new URL('../', import.meta.url);
+  const lock = JSON.parse(await readFile(new URL('visual-contract.lock.json', root), 'utf8'));
+  const registered = JSON.parse(
+    await readFile(new URL('ops/template-releases.json', root), 'utf8'),
+  );
+  const controls = lock.controlStyles;
+  const release = registered.find((item) => item.version === controls.version);
+  assert.equal(controls.commit, release?.source_commit);
+  assert.equal(controls.source, 'src/styles/color-controls.css');
+  assert.equal(controls.file, 'shared/color-controls.css');
+  const css = await readFile(new URL(controls.file, root));
+  assert.equal(createHash('sha256').update(css).digest('hex'), controls.sha256);
+});

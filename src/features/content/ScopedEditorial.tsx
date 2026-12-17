@@ -39,6 +39,7 @@ function readClosures(snapshot: Snapshot) {
 export function ScopedEditorial({ restaurantId, scope }: { restaurantId: string; scope: Scope }) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [order, setOrder] = useState<string[]>([]);
+  const [inheritsOrder, setInheritsOrder] = useState(true);
   const [hours, setHours] = useState<OpeningHours[]>([]);
   const [closures, setClosures] = useState(defaultClosures);
   const [loading, setLoading] = useState(true);
@@ -58,6 +59,7 @@ export function ScopedEditorial({ restaurantId, scope }: { restaurantId: string;
   function accept(result: Snapshot) {
     setSnapshot(result);
     setOrder(readOrder(result));
+    setInheritsOrder(!Array.isArray(result.document.categoryOrder));
     setHours(readHours(result));
     setClosures(readClosures(result));
   }
@@ -83,12 +85,18 @@ export function ScopedEditorial({ restaurantId, scope }: { restaurantId: string;
     };
   }, [restaurantId, scope, refresh]);
 
-  const orderChanged = !!snapshot && !equal(order, readOrder(snapshot));
+  const orderChanged =
+    scope === 'menu-order' &&
+    !!snapshot &&
+    (inheritsOrder === Array.isArray(snapshot.document.categoryOrder) ||
+      (!inheritsOrder && !equal(order, readOrder(snapshot))));
   const orderNeedsReview =
     scope === 'menu-order' &&
     snapshot?.scopedDraft &&
+    Array.isArray(snapshot.document.categoryOrder) &&
     !equal(readOrder(snapshot), snapshot.document.categoryOrder);
   const hoursChanged = !!snapshot && !equal(hours, readHours(snapshot));
+  const conflict = hoursChanged ? hoursConflict(hours) : undefined;
   const closuresChanged = !!snapshot && !equal(closures, readClosures(snapshot));
   const dirty = orderChanged || hoursChanged || closuresChanged;
   useEffect(() => {
@@ -103,6 +111,7 @@ export function ScopedEditorial({ restaurantId, scope }: { restaurantId: string;
     const updated = order.filter((item) => item !== id);
     updated.splice(position, 0, id);
     setOrder(updated);
+    setInheritsOrder(false);
     const title = snapshot?.scopeCategories?.find((item) => item.id === id)?.title;
     setAnnouncement(`${title ?? 'Categoría'}: posición ${position + 1} de ${order.length}.`);
   }
@@ -149,7 +158,7 @@ export function ScopedEditorial({ restaurantId, scope }: { restaurantId: string;
       const revisions = { draftRev: snapshot.draftRev, publishedRev: snapshot.publishedRev };
       if (action === 'save') {
         const document: JsonRecord = {};
-        if (orderChanged || orderNeedsReview) document.categoryOrder = order;
+        if (orderChanged || orderNeedsReview) document.categoryOrder = inheritsOrder ? null : order;
         if (hoursChanged) {
           const parsed = hoursGroup.array().safeParse(hours);
           if (!parsed.success)
@@ -249,6 +258,22 @@ export function ScopedEditorial({ restaurantId, scope }: { restaurantId: string;
                 {!order.length && (
                   <p>No hay categorías publicadas. Publica al menos una para ordenarlas aquí.</p>
                 )}
+                <p>
+                  {inheritsOrder
+                    ? 'Se usa el orden heredado de las categorías.'
+                    : 'La carta usa un orden personalizado.'}
+                </p>
+                <button
+                  type="button"
+                  disabled={inheritsOrder}
+                  onClick={() => {
+                    setOrder(snapshot.scopeCategories?.map((item) => item.id) ?? []);
+                    setInheritsOrder(true);
+                    setAnnouncement('Orden heredado restaurado en el borrador.');
+                  }}
+                >
+                  Restaurar orden heredado
+                </button>
                 <ol className="category-sort">
                   {order.map((id, index) => {
                     const category = snapshot.scopeCategories?.find((item) => item.id === id);
@@ -311,6 +336,7 @@ export function ScopedEditorial({ restaurantId, scope }: { restaurantId: string;
               <ScheduleFields
                 hours={hours}
                 closures={closures}
+                conflict={conflict}
                 onHours={setHours}
                 onClosures={setClosures}
               />
@@ -320,7 +346,7 @@ export function ScopedEditorial({ restaurantId, scope }: { restaurantId: string;
             <button
               type="button"
               className="primary"
-              disabled={(!dirty && !orderNeedsReview) || !!busy}
+              disabled={(!dirty && !orderNeedsReview) || !!busy || !!conflict}
               onClick={() => void act('save')}
             >
               Guardar borrador

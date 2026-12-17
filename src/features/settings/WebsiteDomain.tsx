@@ -5,6 +5,7 @@ import {
   publishWebsiteDomain,
 } from '../../services/platform';
 import { useEditorialFeedback } from '../../app/EditorialFeedback';
+import { useRestaurant } from '../restaurants/RestaurantProvider';
 import { Feedback } from '../../components/Feedback';
 import {
   normalizeWebsiteDomain,
@@ -62,6 +63,7 @@ export function WebsiteDomain({
   initialDomain: DomainInstructions | null;
 }) {
   const { confirm } = useEditorialFeedback();
+  const { notifyWebsiteChanged } = useRestaurant();
   const [domain, setDomain] = useState(initialDomain);
   const [hostname, setHostname] = useState(initialDomain?.hostname ?? '');
   const host = normalizeWebsiteDomain(hostname);
@@ -97,6 +99,7 @@ export function WebsiteDomain({
       } else if (operation === 'check') {
         const result = await checkWebsiteDomain(restaurantId);
         setPhase(result.phase);
+        if (result.phase === 'verified') notifyWebsiteChanged(restaurantId);
       } else {
         await publishWebsiteDomain(restaurantId);
         setDispatched(true);

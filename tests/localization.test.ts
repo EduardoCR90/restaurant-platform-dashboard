@@ -66,6 +66,29 @@ describe('editorial localization', () => {
       (await localizedDocument({ ...changed, translations: result }, 'dish', 'en')).complete,
     ).toBe(true);
   });
+  it('protects the commercial name in a closure notice, including differently cased mentions', async () => {
+    const engine = fixture();
+    const doc = {
+      name: 'Restaurante Iris',
+      closures: { message: 'RESTAURANTE IRIS está cerrado.' },
+    };
+    const path = '["closures","message"]';
+    const old = await translateDocument(doc, 'settings', 'en', fixture(), []);
+    old[0].fields.find((field) => field.path === path)!.text = 'Iris Restaurant is closed.';
+    const repaired = await translateDocument(
+      { ...doc, translations: old },
+      'settings',
+      'en',
+      engine,
+      [],
+    );
+    expect(engine.translate).toHaveBeenCalledWith(['ZXQV0VQXZ está cerrado.'], 'en');
+    expect(repaired[0].fields.find((field) => field.path === path)?.text).toBe(
+      'EN RESTAURANTE IRIS está cerrado.',
+    );
+    await translateDocument({ ...doc, translations: repaired }, 'settings', 'en', engine, []);
+    expect(engine.translate).toHaveBeenCalledTimes(1);
+  });
   it('requires a current manual review for legal fields', async () => {
     const engine = fixture();
     const doc = { notice: 'Aviso' };

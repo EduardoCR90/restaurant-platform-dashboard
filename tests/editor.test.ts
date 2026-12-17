@@ -1815,14 +1815,15 @@ describe('scoped restaurant scheduling and category order', () => {
       draftRev: docs.get('drafts.' + id)!._rev,
     };
     const restore = (await executeContent(
-      { ...request, ...revisions, action: 'save', document: { categoryOrder: categoryIds } },
+      { ...request, ...revisions, action: 'save', document: { categoryOrder: null } },
       deps,
     )) as { draftRev: string };
     await executeContent(
       { ...request, ...revisions, draftRev: restore.draftRev, action: 'publish' },
       deps,
     );
-    expect(docs.get(id)?.categoryOrder).toEqual(categoryIds);
+    expect(docs.get(id)?.categoryOrder).toBeUndefined();
+    expect(docs.get('drafts.' + id)?.name).toBe('Borrador de otro editor');
   });
 
   it('prevents older sites and unauthorized members from using the scoped API', async () => {

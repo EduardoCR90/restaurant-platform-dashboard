@@ -24,6 +24,7 @@ jobs:
     with:
       content_only: ${{ contains(github.event.workflow_run.head_commit.message, '[deploy:content]') }}
       deploy_provisioning: ${{ contains(github.event.workflow_run.head_commit.message, '[deploy:provisioning]') }}
+      deploy_translations: ${{ contains(github.event.workflow_run.head_commit.message, '[deploy:translations]') }}
       deploy_analytics: ${{ contains(github.event.workflow_run.head_commit.message, '[deploy:analytics]') }}
       validated_sha: ${{ github.event.workflow_run.head_sha }}
     secrets:
