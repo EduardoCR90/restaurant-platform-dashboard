@@ -13,8 +13,8 @@ function UpdateNotice() {
       />
       <button
         type="button"
-        onClick={() => {
-          if (confirmLeave()) window.location.reload();
+        onClick={async () => {
+          if (await confirmLeave()) window.location.reload();
         }}
       >
         Recargar página

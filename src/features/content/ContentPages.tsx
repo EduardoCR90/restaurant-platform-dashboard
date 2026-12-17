@@ -1,3 +1,4 @@
+import { useEditorialFeedback } from '../../app/EditorialFeedback';
 import { ImageField } from './Fields';
 import { LogoPicker } from './LogoPicker';
 import { logoBase64 } from './logo-file';
@@ -78,6 +79,25 @@ export function ContentList() {
   const [categoryFilter, setCategoryFilter] = useState('');
   const [availabilityFilter, setAvailabilityFilter] = useState('');
   const [categories, setCategories] = useState<ContentItem[]>([]);
+  const [categoryOrdering, setCategoryOrdering] = useState(false);
+  useEffect(() => {
+    if (loadedKind !== 'category' || !ctx.restaurant || !allowed) return;
+    let active = true;
+    void contentApi
+      .document({
+        action: 'get',
+        restaurantId: ctx.restaurant.id,
+        kind: 'settings',
+        id: 'restaurant-settings',
+      })
+      .then((result) => {
+        if (active) setCategoryOrdering(!!result.schedulingAvailable && !!result.publishedRev);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [loadedKind, ctx.restaurant, allowed]);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let active = true;
@@ -124,6 +144,11 @@ export function ContentList() {
       <p className="eyebrow">Edición y publicación</p>
       <div className="page-heading">
         <h1>{kindLabels[kind.data]}</h1>
+        {categoryOrdering && (
+          <Link className="button" to="/content/category/order">
+            Ordenar categorías
+          </Link>
+        )}
         {!singletonIds[kind.data] && (
           <Link className="button primary" to={`/content/${kind.data}/new`}>
             Crear{' '}
@@ -269,6 +294,7 @@ export function ContentList() {
 }
 export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaurant } = {}) {
   const guard = useUnsavedChanges();
+  const { confirm, toast } = useEditorialFeedback();
   const baseline = useRef<JsonRecord>({});
   const mounted = useRef(true);
   useEffect(() => {
@@ -301,6 +327,9 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
   const [document, setDocument] = useState<JsonRecord>({});
   const [options, setOptions] = useState<ReferenceOptions>({ category: [], dish: [] });
   const hasDraft = scope ? snapshot?.appearanceDraft === true : !!snapshot?.draftRev;
+  const globalCategoryOrder = !scope && kind === 'category' && snapshot?.schedulingAvailable;
+  const visualSchedule =
+    !scope && kind === 'settings' && snapshot?.schedulingAvailable && !!snapshot.publishedRev;
   const appearanceUnavailable = !!scope && snapshot?.appearanceDraft === undefined;
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -468,6 +497,7 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
       setDocument(baseline.current);
       setDirty(false);
       setMessage(draftSaved);
+      toast('Se guardaron los cambios.');
       finish();
       if (id === 'new')
         navigate(`/content/${kind}/${next.id}`, { replace: true, state: { savedDraft: true } });
@@ -498,11 +528,14 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
         ? ' La lista de grupos oficiales está vacía. Revisa los ingredientes y el detalle libre antes de continuar.'
         : '';
     if (
-      !window.confirm(
-        '¿Publicar este borrador? Los cambios aparecerán cuando la web termine de actualizarse.' +
+      !(await confirm({
+        title: '¿Publicar este borrador?',
+        description:
+          'Los cambios aparecerán cuando la web termine de actualizarse.' +
           allergenReview +
           (scope ? ' Se publicarán solo la apariencia y la marca.' : ''),
-      )
+        action: 'Publicar',
+      }))
     )
       return;
     const finish = guard.beginOperation();
@@ -531,6 +564,7 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
       setDocument(baseline.current);
       setDirty(false);
       setMessage('Publicación guardada. Puedes seguir la actualización de la web en esta página.');
+      toast('La actualización de la web está en curso.');
     } catch (e) {
       if (mounted.current) showError(e, 'No se pudo publicar.');
     } finally {
@@ -547,7 +581,11 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
       busy ||
       !snapshot ||
       !restaurant ||
-      !window.confirm('¿Eliminar esta entrada y su borrador? Esta operación es definitiva.')
+      !(await confirm({
+        title: '¿Eliminar esta entrada?',
+        description: 'También se eliminará su borrador. Esta operación es definitiva.',
+        action: 'Eliminar',
+      }))
     )
       return;
     const finish = guard.beginOperation();
@@ -589,7 +627,15 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
               ? ' Sus platos también dejarán de mostrarse hasta recuperar la categoría.'
               : '')
           : '¿Volver a publicar? Se incorporará el borrador guardado, si existe. Los cambios aparecerán cuando la web termine de actualizarse.';
-    if (!window.confirm(text)) return;
+    const [title, description] = text.split(/(?<=\?) /, 2);
+    if (
+      !(await confirm({
+        title,
+        description,
+        action: { discard: 'Descartar', withdraw: 'Ocultar', restore: 'Publicar' }[action],
+      }))
+    )
+      return;
     if (action === 'discard' && !hasDraft) {
       setPendingLogo(null);
       setDocument(baseline.current);
@@ -702,11 +748,32 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
         <Loading />
       ) : (
         <>
+          {globalCategoryOrder && (
+            <Link className="button" to="/content/category/order">
+              Ordenar categorías
+            </Link>
+          )}
+          {visualSchedule && (
+            <section id="horarios" className="editor-group schedule-link">
+              <h2>Horarios y cierres</h2>
+              <p>Edita los días de apertura, los tramos y los cierres especiales.</p>
+              <Link className="button" to="/content/settings/schedule">
+                Editar horarios y cierres
+              </Link>
+            </section>
+          )}
           {!snapshot && !Object.keys(document).length && error && <Feedback error={error} />}
           <div className="editor-actions">
             <button
-              onClick={() => {
-                if (!dirty || window.confirm('Perderás los cambios sin guardar. ¿Recargar?'))
+              onClick={async () => {
+                if (
+                  !dirty ||
+                  (await confirm({
+                    title: '¿Recargar el documento?',
+                    description: 'Perderás los cambios locales sin guardar.',
+                    action: 'Recargar',
+                  }))
+                )
                   setVersion(version + 1);
               }}
               disabled={busy}
@@ -834,6 +901,10 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
                         document,
                         snapshot?.visualContractVersion === 2,
                         ctx.data?.admin === true && snapshot?.permissions?.manageDesign === true,
+                      ).filter(
+                        (field) =>
+                          !(globalCategoryOrder && field.name === 'order') &&
+                          !(visualSchedule && field.name === 'hours'),
                       )}
                       value={document}
                       onChange={change}

@@ -1,3 +1,4 @@
+import { useEditorialFeedback } from '../../app/EditorialFeedback';
 import { Feedback } from '../../components/Feedback';
 import { useState } from 'react';
 import { z } from 'zod';
@@ -80,13 +81,21 @@ function validatePackage(bundle: Bundle) {
 }
 
 export function CanaryShowcaseImport() {
+  const { confirm } = useEditorialFeedback();
   const [file, setFile] = useState<File | null>(null);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   async function importShowcase() {
-    if (!file || busy || !window.confirm('¿Publicar el escaparate completo de CanaryBurger?'))
+    if (
+      !file ||
+      busy ||
+      !(await confirm({
+        title: '¿Publicar el escaparate completo de CanaryBurger?',
+        action: 'Publicar',
+      }))
+    )
       return;
     setBusy(true);
     setError('');

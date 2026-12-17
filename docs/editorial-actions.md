@@ -56,3 +56,13 @@ El editor valida el formato y la seguridad al guardar un borrador incompleto. Pu
 El catálogo `src/features/content/componentCatalog.ts` cubre los tipos de `blockNames` y reutiliza `blockFields` y el contrato visual. Al incorporar un bloque, registra su nombre, uso, recomendaciones y variantes en ese catálogo. Mantén los campos en la definición existente del editor y su validación compartida.
 
 Para regenerar miniaturas, instala las dependencias del dashboard y del checkout del template vigente, y ejecuta `node scripts/capture-components.mjs RUTA_TEMPLATE FOTO_DE_ENSAYO.webp` con Chromium e ImageMagick. El script compila el renderer real con contenido sintético, captura únicamente los bloques y optimiza a WebP las variantes de escritorio y móvil. Usa fotografías propias o de ensayo autorizadas.
+
+## Orden, horarios y cierres
+
+A partir de Astro v0.13.0, **Carta → Categorías → Ordenar categorías** abre el orden general. El enlace dentro de una categoría abre la misma lista. Arrastra desde el indicador de la fila en escritorio o usa las flechas. Guarda el borrador y publícalo para aplicar el orden. Las categorías ocultas conservan su posición.
+
+**Datos y horarios → Editar horarios y cierres** permite agrupar días y añadir varios tramos. Si el cierre es anterior a la apertura, el tramo termina al día siguiente. Un horario antiguo puede conservarse tal como está o convertirse de forma explícita. Los cierres especiales son opcionales. Selecciona las fechas, comprueba la zona horaria y publica. Puedes usar el mensaje predeterminado o personalizarlo. Puedes retirar un aviso guardando y publicando el calendario sin la fecha correspondiente.
+
+Los dos editores publican sus propios campos. Un borrador de otra sección conserva sus datos. Los cambios usan la autorización editorial, las revisiones y el seguimiento de despliegues existentes. Si se añaden o retiran categorías durante la edición, revisa y guarda de nuevo la lista completa antes de publicarla.
+
+Para validar la restauración en Piloto Idiomas, anota primero el orden y los horarios publicados. Guarda un borrador de prueba, comprueba que la web conserva los valores anteriores y publícalo desde el modal. Tras confirmar el despliegue, vuelve a guardar y publicar los valores originales. Para comprobar un aviso sin afectar al contenido actual, usa una fecha futura o comprueba el cambio de día con un reloj simulado. Puedes descartar cualquier borrador sin publicarlo.

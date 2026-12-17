@@ -7,46 +7,57 @@ import {
   useRef,
   type ReactNode,
 } from 'react';
+import { useEditorialFeedback } from './EditorialFeedback';
 import { useBlocker } from 'react-router-dom';
 type Guard = {
-  setDirty: (value: boolean) => void;
-  confirmLeave: () => boolean;
+  setDirty: (value: boolean, source?: symbol) => void;
+  confirmLeave: () => Promise<boolean>;
   beginOperation: () => () => void;
 };
 const noop: Guard = {
   setDirty: () => {},
-  confirmLeave: () => true,
+  confirmLeave: async () => true,
   beginOperation: () => () => {},
 };
 const Context = createContext<Guard>(noop);
 export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
-  const dirty = useRef(false),
-    operations = useRef(new Set<symbol>());
-  const setDirty = useCallback((value: boolean) => {
-    dirty.current = value;
+  const { confirm, toast } = useEditorialFeedback();
+  const dirty = useRef(new Set<symbol>());
+  const primary = useRef(Symbol());
+  const operations = useRef(new Set<symbol>());
+  const setDirty = useCallback((value: boolean, source = primary.current) => {
+    if (value) dirty.current.add(source);
+    else dirty.current.delete(source);
   }, []);
-  const confirmLeave = useCallback(() => {
+  const confirmLeave = useCallback(async () => {
     if (operations.current.size) {
-      window.alert('Espera a que termine la operación antes de cambiar de sección.');
+      toast('Espera a que termine la operación antes de cambiar de sección.');
       return false;
     }
     return (
-      !dirty.current ||
-      window.confirm('Tienes cambios sin guardar. ¿Quieres salir y perder esos cambios locales?')
+      !dirty.current.size ||
+      confirm({
+        title: '¿Salir sin guardar?',
+        description: 'Los cambios locales se perderán. Los borradores guardados se conservarán.',
+        action: 'Salir sin guardar',
+      })
     );
-  }, []);
+  }, [confirm, toast]);
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       (currentLocation.pathname !== nextLocation.pathname ||
         currentLocation.search !== nextLocation.search) &&
-      !confirmLeave(),
+      !!(dirty.current.size || operations.current.size),
   );
+  const handled = useRef<typeof blocker | undefined>(undefined);
   useEffect(() => {
-    if (blocker.state === 'blocked') blocker.reset();
-  }, [blocker]);
+    if (blocker.state !== 'blocked' || handled.current === blocker) return;
+    handled.current = blocker;
+    void confirmLeave().then((allowed) => (allowed ? blocker.proceed() : blocker.reset()));
+  }, [blocker, confirmLeave]);
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
-      if (dirty.current || operations.current.size) {
+      if (dirty.current.size || operations.current.size) {
         event.preventDefault();
         event.returnValue = '';
       }

@@ -57,6 +57,7 @@ export async function translateDocument(
   language: AdditionalLanguage,
   engine: TranslationEngine,
   protectedTerms: string[],
+  includePath: (path: string) => boolean = () => true,
 ) {
   const translations = documentTranslations(doc.translations);
   const existing = new Map(
@@ -74,6 +75,7 @@ export async function translateDocument(
     }
   >();
   for (const { path, source } of localizableFields(doc, kind)) {
+    if (!includePath(path)) continue;
     const current = existing.get(path);
     const sourceHash = await localizedHash(source);
     if (current && (current.origin === 'manual' || current.sourceHash === sourceHash)) {
@@ -104,7 +106,8 @@ export async function translateDocument(
     ...[...missing.values()].flatMap((work) => work.fields.map((field) => field.path)),
   ]);
   for (const value of existing.values()) {
-    if (value.origin === 'manual' && !paths.has(value.path)) fields.push(value);
+    if ((value.origin === 'manual' || !includePath(value.path)) && !paths.has(value.path))
+      fields.push(value);
   }
   const pending = new Map(missing);
   const hashes = [...missing.keys()];

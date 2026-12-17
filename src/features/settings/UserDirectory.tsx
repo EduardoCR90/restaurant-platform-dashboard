@@ -1,3 +1,4 @@
+import { useEditorialFeedback } from '../../app/EditorialFeedback';
 import { AccessDenied } from '../../components/AccessDenied';
 import { StatusBanner } from '../../components/StatusBanner';
 import { useState, useEffect, type FormEvent } from 'react';
@@ -21,6 +22,7 @@ const stateLabel = {
 type User = DirectoryResult['users'][number];
 
 export function UserDirectory() {
+  const { confirm } = useEditorialFeedback();
   const workspace = useRestaurant();
   const admin = workspace.data?.admin === true;
   const restaurants = workspace.data?.restaurants.filter((r) => r.status === 'active') ?? [];
@@ -247,11 +249,12 @@ export function UserDirectory() {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => {
+                  onClick={async () => {
                     if (
-                      window.confirm(
-                        `¿Cancelar la invitación a ${invite.name}? Se suspenderá ese acceso pendiente.`,
-                      )
+                      await confirm({
+                        title: `¿Cancelar la invitación a ${invite.name}? Se suspenderá ese acceso pendiente.`,
+                        action: 'Confirmar cambio',
+                      })
                     )
                       void act('directory_cancel', { id: invite.id }, 'Invitación cancelada.');
                   }}
@@ -278,6 +281,7 @@ function UserAssignments({
   busy: boolean;
   change: (restaurant: string, role: Role, mode: 'assign' | 'role' | 'revoke') => void;
 }) {
+  const { confirm } = useEditorialFeedback();
   const [restaurant, setRestaurant] = useState('');
   const [role, setRole] = useState<Role>('restaurant_manager');
   return (
@@ -294,9 +298,15 @@ function UserAssignments({
                 <select
                   disabled={busy}
                   value={item.role}
-                  onChange={(event) => {
-                    if (window.confirm(`¿Cambiar permisos en ${item.name}?`))
-                      change(item.restaurant_id, event.target.value as Role, 'role');
+                  onChange={async (event) => {
+                    const role = event.currentTarget.value as Role;
+                    if (
+                      await confirm({
+                        title: `¿Cambiar permisos en ${item.name}?`,
+                        action: 'Confirmar cambio',
+                      })
+                    )
+                      change(item.restaurant_id, role, 'role');
                   }}
                 >
                   {roles.map((value) => (
@@ -309,8 +319,13 @@ function UserAssignments({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => {
-                  if (window.confirm(`¿Revocar el acceso a ${item.name}?`))
+                onClick={async () => {
+                  if (
+                    await confirm({
+                      title: `¿Revocar el acceso a ${item.name}?`,
+                      action: 'Confirmar cambio',
+                    })
+                  )
                     change(item.restaurant_id, item.role, 'revoke');
                 }}
               >

@@ -89,7 +89,7 @@ export function Layout() {
     );
   }
   async function logout() {
-    if (!guard.confirmLeave()) return;
+    if (!(await guard.confirmLeave())) return;
     const { error } = await supabase.auth.signOut();
     if (!error) {
       guard.setDirty(false);
@@ -134,11 +134,12 @@ export function Layout() {
               <select
                 id="restaurant-switch"
                 value={workspace.restaurant?.id || ''}
-                onChange={(e) => {
-                  if (e.target.value === workspace.restaurant?.id) return;
-                  if (!guard.confirmLeave()) return;
+                onChange={async (e) => {
+                  const selected = e.currentTarget.value;
+                  if (selected === workspace.restaurant?.id) return;
+                  if (!(await guard.confirmLeave())) return;
                   guard.setDirty(false);
-                  workspace.select(e.target.value);
+                  workspace.select(selected);
                   navigate('/');
                 }}
                 disabled={!workspace.data?.restaurants.length}

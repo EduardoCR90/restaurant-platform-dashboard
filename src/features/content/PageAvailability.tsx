@@ -1,3 +1,4 @@
+import { useEditorialFeedback } from '../../app/EditorialFeedback';
 import { useEffect, useState } from 'react';
 import {
   availabilityId,
@@ -8,6 +9,7 @@ import { publicPages } from '../../services/platform';
 import { PublicationStatus } from '../publications/PublicationStatus';
 
 export function PageAvailability({ restaurantId }: { restaurantId: string }) {
+  const { confirm } = useEditorialFeedback();
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [busy, setBusy] = useState(false);
   const [loadKey, refresh] = useState(0);
@@ -30,11 +32,13 @@ export function PageAvailability({ restaurantId }: { restaurantId: string }) {
     if (!snapshot?.supported || busy) return;
     if (
       choice &&
-      !window.confirm(
-        choice.enabled
-          ? `¿Retirar «${choice.title}» de la web? Se retirará su URL y se conservarán sus contenidos.`
-          : `¿Mostrar «${choice.title}» en la web? Se publicará la versión ya publicada del contenido.`,
-      )
+      !(await confirm({
+        title: choice.enabled ? `¿Retirar «${choice.title}»?` : `¿Mostrar «${choice.title}»?`,
+        description: choice.enabled
+          ? 'Su URL se retirará y se conservarán sus contenidos.'
+          : 'La versión publicada será visible en la web.',
+        action: choice.enabled ? 'Retirar página' : 'Mostrar página',
+      }))
     )
       return;
     setBusy(true);

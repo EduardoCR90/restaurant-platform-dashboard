@@ -1,14 +1,14 @@
 import { PaletteEditor } from '../src/features/content/PaletteEditor';
 import type { PaletteOverrides } from '../shared/visual';
 import { useState } from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { it, expect, vi, afterEach } from 'vitest';
+import { it, expect } from 'vitest';
 import { ThemeEditor } from '../src/features/content/ThemeEditor';
 import { BlockEditor } from '../src/features/content/BlockEditor';
 import { HistoricalSections } from '../src/features/content/HistoricalSections';
 import type { JsonRecord } from '../shared/content';
-afterEach(() => vi.restoreAllMocks());
+import { EditorialFeedbackProvider } from '../src/app/EditorialFeedback';
 it('preset selection and customization do not materialize inherited defaults or mutate unrelated fields', async () => {
   function Editor() {
     const [value, setValue] = useState<unknown>({
@@ -23,12 +23,20 @@ it('preset selection and customization do not materialize inherited defaults or 
       </>
     );
   }
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-  render(<Editor />);
+  render(
+    <EditorialFeedbackProvider>
+      <Editor />
+    </EditorialFeedbackProvider>,
+  );
   await userEvent.selectOptions(screen.getByLabelText('Diseño base'), 'modern');
+  await userEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancelar' }),
+  );
   expect(JSON.parse(screen.getByTestId('value').textContent!).paper).toBe('#123456');
-  confirm.mockReturnValue(true);
   await userEvent.selectOptions(screen.getByLabelText('Diseño base'), 'modern');
+  await userEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Aplicar diseño' }),
+  );
   expect(JSON.parse(screen.getByTestId('value').textContent!)).toEqual({
     _type: 'restaurantTheme',
     future: 'keep',
@@ -57,8 +65,11 @@ it('blocks reorder, hide and remove only after confirmation, retaining keys and 
       </>
     );
   }
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-  render(<Editor />);
+  render(
+    <EditorialFeedbackProvider>
+      <Editor />
+    </EditorialFeedbackProvider>,
+  );
   await userEvent.click(screen.getByRole('button', { name: 'Ocultar bloque 1' }));
   let value = JSON.parse(screen.getByTestId('value').textContent!);
   expect(value[0]).toMatchObject({ _key: 'one', title: 'Uno', enabled: false });
@@ -66,9 +77,14 @@ it('blocks reorder, hide and remove only after confirmation, retaining keys and 
   value = JSON.parse(screen.getByTestId('value').textContent!);
   expect(value.map((b: JsonRecord) => b._key)).toEqual(['two', 'one']);
   await userEvent.click(screen.getByRole('button', { name: 'Quitar bloque 1' }));
+  await userEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancelar' }),
+  );
   expect(JSON.parse(screen.getByTestId('value').textContent!)).toHaveLength(2);
-  confirm.mockReturnValue(true);
   await userEvent.click(screen.getByRole('button', { name: 'Quitar bloque 1' }));
+  await userEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Quitar bloque' }),
+  );
   expect(JSON.parse(screen.getByTestId('value').textContent!)[0]._key).toBe('one');
 });
 it('historical sections can be hidden without creating blocks or changing copy', async () => {

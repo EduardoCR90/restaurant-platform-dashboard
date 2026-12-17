@@ -1,4 +1,5 @@
-import { ZodError } from 'zod';
+import { z, ZodError } from 'zod';
+import { closureSettings, formattedHours, hoursConflict, hoursGroup } from './scheduling.ts';
 import { validateRestaurantLogo } from './restaurant-logo.ts';
 import { protectedPageSlugs } from './page-availability.ts';
 import { legalPublicationReady, legalRoutes, type LegalSettings } from './legal.ts';
@@ -41,11 +42,13 @@ export interface ContentStore {
 }
 export interface ContentDependencies {
   authorize(restaurantId: string): Promise<ContentStore>;
+  supportsSchedules?(restaurantId: string): Promise<boolean>;
   canManageDesign?(restaurantId: string): Promise<boolean>;
   preparePublication?(
     kind: Kind,
     document: JsonRecord,
     previous: SanityDocument | undefined,
+    touchedFields?: readonly string[],
   ): Promise<JsonRecord>;
 }
 function clean(doc: JsonRecord): JsonRecord {
@@ -384,28 +387,82 @@ export function validateUpload(data: string, mime: string): Uint8Array {
     throw new HttpError(422, 'El archivo no coincide con su tipo de imagen');
   return bytes;
 }
-type AppearanceRequest = Extract<
+type ScopedSettingsRequest = Extract<
   ContentRequest,
   { action: 'get' | 'save' | 'publish' | 'discard' }
 >;
-function appearanceValues(document: JsonRecord) {
-  return Object.fromEntries(
-    appearanceFields.filter((key) => key in document).map((key) => [key, document[key]]),
+const scopedFields = {
+  appearance: appearanceFields,
+  'menu-order': ['categoryOrder'],
+  schedule: ['hours', 'closures'],
+} as const;
+const scheduleSchema = z.object({
+  hours: z.array(hoursGroup).max(50).optional(),
+  closures: closureSettings.nullable().optional(),
+});
+const menuOrderSchema = z.object({ categoryOrder: z.array(documentId).max(1000).optional() });
+const equivalent = (left: unknown, right: unknown) =>
+  JSON.stringify(canonical(left ?? null)) === JSON.stringify(canonical(right ?? null));
+function hasScopedChanges(
+  current: Awaited<ReturnType<typeof versions>>,
+  fields: readonly string[],
+) {
+  return (
+    !!current.draft &&
+    fields.some((key) => !equivalent(current.published?.[key], current.draft?.[key]))
   );
 }
 
-async function executeAppearance(store: ContentStore, req: AppearanceRequest) {
+async function executeScopedSettings(
+  store: ContentStore,
+  req: ScopedSettingsRequest,
+  scope: keyof typeof scopedFields,
+  preparePublication: ContentDependencies['preparePublication'],
+) {
+  const keys: readonly string[] = scopedFields[scope];
   if (req.kind !== 'settings' || req.id !== singletonIds.settings)
     throw new HttpError(400, 'La personalización se aplica a la configuración del restaurante.');
   const id = req.id;
-  const equivalent = (left: unknown, right: unknown) =>
-    JSON.stringify(canonical(left ?? null)) === JSON.stringify(canonical(right ?? null));
+  const pick = (document: JsonRecord) =>
+    Object.fromEntries(keys.filter((key) => key in document).map((key) => [key, document[key]]));
+  const categories =
+    scope === 'menu-order'
+      ? await store.query<{ id: string; title: string; visible: boolean }[]>(
+          '*[_type == "category" && !(_id in path("drafts.**")) && !(_id in path("versions.**"))] | order(coalesce(order, 0) asc, name asc, _id asc)[0...1001]{"id":_id,"title":coalesce(name,_id),"visible":coalesce(visible,true)}',
+          {},
+        )
+      : undefined;
+  const parse = (input: JsonRecord): JsonRecord => {
+    if (scope === 'appearance') return appearanceSchema.parse(input);
+    if (scope === 'menu-order') {
+      const value = menuOrderSchema.parse(input);
+      if (
+        value.categoryOrder &&
+        (value.categoryOrder.length !== categories?.length ||
+          new Set(value.categoryOrder).size !== value.categoryOrder.length ||
+          categories.some(({ id }) => !value.categoryOrder?.includes(id)))
+      )
+        throw new HttpError(
+          409,
+          'Cambió la lista de categorías. Recarga y revisa el orden completo.',
+        );
+      return value;
+    }
+    const value = scheduleSchema.parse(input);
+    if (value.hours) {
+      const conflict = hoursConflict(value.hours);
+      if (conflict) throw new HttpError(422, conflict);
+      value.hours = formattedHours(value.hours);
+    }
+    return value;
+  };
   const view = (current: Awaited<ReturnType<typeof versions>>) => ({
-    ...snapshot('settings', id, current, true),
-    appearanceDraft:
-      !!current.draft &&
-      appearanceFields.some((key) => !equivalent(current.published?.[key], current.draft?.[key])),
-    document: appearanceValues(current.draft || current.published || {}),
+    ...snapshot('settings', id, current, scope === 'appearance'),
+    ...(scope === 'appearance'
+      ? { appearanceDraft: hasScopedChanges(current, keys) }
+      : { scopedDraft: hasScopedChanges(current, keys) }),
+    ...(categories ? { scopeCategories: categories } : {}),
+    document: pick(current.draft || current.published || {}),
   });
   const current = await versions(store, 'settings', id);
   if (req.action === 'get') return view(current);
@@ -414,14 +471,16 @@ async function executeAppearance(store: ContentStore, req: AppearanceRequest) {
   if (!published)
     throw new HttpError(
       422,
-      'Publica primero Datos y horarios para poder actualizar la identidad de la web.',
+      scope === 'appearance'
+        ? 'Publica primero Datos y horarios para poder actualizar la identidad de la web.'
+        : 'Publica primero los datos del restaurante.',
     );
-  const original = appearanceValues(draft || published);
+  const original = pick(draft || published);
 
   if (req.action === 'save') {
-    const changed = appearanceSchema.parse(
+    const changed = parse(
       Object.fromEntries(
-        appearanceFields
+        keys
           .filter(
             (key) =>
               Object.hasOwn(req.document, key) && !equivalent(req.document[key], original[key]),
@@ -429,13 +488,21 @@ async function executeAppearance(store: ContentStore, req: AppearanceRequest) {
           .map((key) => [key, req.document[key] ?? null]),
       ),
     );
-    if ('theme' in changed) preserveVisualExtensions('settings', changed, original);
+    if (scope === 'appearance' && 'theme' in changed)
+      preserveVisualExtensions('settings', changed, original);
     if (!Object.keys(changed).length) return view(current);
     await validateReferences(store, 'settings', changed);
     await store.mutate([
       draft
         ? { patch: { id: draft._id, ifRevisionID: req.draftRev, set: changed } }
-        : { create: { ...clean(published), ...changed, _id: `drafts.${id}`, _type: 'settings' } },
+        : {
+            create: {
+              ...clean(published),
+              ...changed,
+              _id: `drafts.${id}`,
+              _type: 'settings',
+            },
+          },
     ]);
     const saved = await versions(store, 'settings', id);
     if ((saved.published?._rev ?? null) !== req.publishedRev)
@@ -446,29 +513,35 @@ async function executeAppearance(store: ContentStore, req: AppearanceRequest) {
     return view(saved);
   }
 
-  if (!draft || !view(current).appearanceDraft)
-    throw new HttpError(409, 'No hay cambios de identidad guardados.');
-  const changedKeys = appearanceFields.filter((key) => !equivalent(published[key], draft[key]));
+  if (!draft || !hasScopedChanges(current, keys))
+    throw new HttpError(409, 'No hay cambios guardados en esta sección.');
+  const changedKeys = keys.filter((key) => !equivalent(published[key], draft[key]));
   const editorialValues = (doc: SanityDocument) =>
-    Object.fromEntries(
-      Object.entries(clean(doc)).filter(
-        ([key]) => !appearanceFields.some((appearanceKey) => appearanceKey === key),
-      ),
-    );
+    Object.fromEntries(Object.entries(clean(doc)).filter(([key]) => !keys.includes(key)));
   const otherChanges = !equivalent(editorialValues(published), editorialValues(draft));
   const mutations: JsonRecord[] = [];
   if (req.action === 'publish') {
-    const changed = appearanceSchema.parse(
-      Object.fromEntries(changedKeys.map((key) => [key, draft[key] ?? null])),
-    );
+    const changed = parse(Object.fromEntries(changedKeys.map((key) => [key, draft[key] ?? null])));
     await validateReferences(store, 'settings', changed);
+    const localization =
+      scope === 'schedule' && preparePublication
+        ? await preparePublication(
+            'settings',
+            { ...clean(published), ...changed },
+            published,
+            changedKeys,
+          )
+        : {};
     mutations.push({
       patch: {
         id,
         ifRevisionID: req.publishedRev,
-        set: Object.fromEntries(
-          changedKeys.filter((key) => changed[key] != null).map((key) => [key, changed[key]]),
-        ),
+        set: {
+          ...Object.fromEntries(
+            changedKeys.filter((key) => changed[key] != null).map((key) => [key, changed[key]]),
+          ),
+          ...localization,
+        },
         unset: changedKeys.filter((key) => changed[key] == null),
       },
     });
@@ -508,13 +581,17 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
   }
   // Resolved by a fresh server-side RPC, never by request fields or Auth metadata.
   const manageDesign = (await deps.canManageDesign?.(req.restaurantId)) === true;
-  if ('scope' in req && req.scope === 'appearance') {
-    if (!manageDesign)
+  if ('scope' in req && req.scope) {
+    if (req.scope === 'appearance' && !manageDesign)
       throw new HttpError(403, 'Solo Super Admin puede cambiar la identidad de la web.');
     try {
-      return await executeAppearance(store, req);
+      if (req.scope !== 'appearance' && !(await deps.supportsSchedules?.(req.restaurantId)))
+        throw new HttpError(409, 'Esta edición requiere actualizar la versión de la web.');
+      return await executeScopedSettings(store, req, req.scope, deps.preparePublication);
     } catch (error) {
       if (!(error instanceof ZodError)) throw error;
+      if (req.scope !== 'appearance')
+        throw new HttpError(422, error.issues[0]?.message || 'Revisa los datos de esta sección.');
       const fields = { theme: 'Identidad visual', logo: 'Logotipo', socialImage: 'Imagen social' };
       const labels = [
         ...new Set(
@@ -640,7 +717,25 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
     return view(req.kind, id, await versions(store, req.kind, id));
   }
   const current = await versions(store, req.kind, req.id);
-  if (req.action === 'get') return view(req.kind, req.id, current);
+  const supportsSchedules =
+    ['category', 'settings'].includes(req.kind) &&
+    ['get', 'save', 'discard', 'publish'].includes(req.action) &&
+    (await deps.supportsSchedules?.(req.restaurantId)) === true;
+  if (req.action === 'get')
+    return { ...view(req.kind, req.id, current), schedulingAvailable: supportsSchedules };
+  const managed =
+    req.kind === 'settings'
+      ? [
+          ...scopedFields['menu-order'],
+          'closures',
+          ...(supportsSchedules && current.published ? ['hours'] : []),
+        ]
+      : [];
+  if ((req.action === 'publish' || req.action === 'discard') && hasScopedChanges(current, managed))
+    throw new HttpError(
+      409,
+      'Publica o descarta primero los cambios desde Horarios y cierres u Orden de categorías.',
+    );
   ensureRevisions(current, req);
   if (
     !current.published &&
@@ -775,7 +870,12 @@ export async function executeContent(input: unknown, deps: ContentDependencies):
           }
         : req.document;
     guardDesign(req.kind, original, document);
-    const fields = validateContent(req.kind, document, 'draft');
+    const requested = { ...document };
+    for (const key of managed) {
+      if (original && key in original) requested[key] = original[key];
+      else delete requested[key];
+    }
+    const fields = validateContent(req.kind, requested, 'draft');
     preserveVisualExtensions(req.kind, fields, original);
     retainDesign(req.kind, original, fields);
     retainPageComposition(req.kind, fields, original, current.published);

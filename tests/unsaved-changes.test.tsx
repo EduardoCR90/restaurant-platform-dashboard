@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router-dom';
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { UnsavedChangesProvider, useUnsavedChanges } from '../src/app/UnsavedChanges';
 import { editorialState, editorialLabels, canWithdraw } from '../shared/editorial-state';
-afterEach(() => vi.restoreAllMocks());
+import { EditorialFeedbackProvider } from '../src/app/EditorialFeedback';
 function Editor() {
   const guard = useUnsavedChanges();
   const [finish, setFinish] = useState<(() => void) | null>(null);
@@ -24,10 +24,12 @@ function setup() {
     [
       {
         element: (
-          <UnsavedChangesProvider>
-            <Link to="/other">Otra sección</Link>
-            <Outlet />
-          </UnsavedChangesProvider>
+          <EditorialFeedbackProvider>
+            <UnsavedChangesProvider>
+              <Link to="/other">Otra sección</Link>
+              <Outlet />
+            </UnsavedChangesProvider>
+          </EditorialFeedbackProvider>
         ),
         children: [
           { path: '/edit', element: <Editor /> },
@@ -41,39 +43,36 @@ function setup() {
   return { router, ...view };
 }
 it('cancelar la navegación conserva el documento y permite confirmar un segundo intento', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   const { router } = setup();
   await userEvent.click(screen.getByRole('button', { name: 'Editar' }));
   await userEvent.click(screen.getByRole('link', { name: 'Otra sección' }));
-  expect(confirm).toHaveBeenCalledOnce();
+  await userEvent.click(await screen.findByRole('button', { name: 'Cancelar' }));
   expect(router.state.location.pathname).toBe('/edit');
   expect(screen.getByRole('heading', { name: 'Editor de ensayo' })).toBeInTheDocument();
-  confirm.mockReturnValue(true);
   await userEvent.click(screen.getByRole('link', { name: 'Otra sección' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Salir sin guardar' }));
   await waitFor(() => expect(router.state.location.pathname).toBe('/other'));
 });
 it('no advierte sin cambios ni después de guardar correctamente', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   const { router } = setup();
   await userEvent.click(screen.getByRole('button', { name: 'Editar' }));
   await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
   await userEvent.click(screen.getByRole('link', { name: 'Otra sección' }));
   await waitFor(() => expect(router.state.location.pathname).toBe('/other'));
-  expect(confirm).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 it('intercepta atrás/adelante del router y mantiene cambios si se cancela', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
   const { router } = setup();
   await userEvent.click(screen.getByRole('button', { name: 'Editar' }));
   await act(async () => {
     await router.navigate(-1);
   });
   expect(router.state.location.pathname).toBe('/edit');
-  expect(confirm).toHaveBeenCalledOnce();
-  confirm.mockReturnValue(true);
+  await userEvent.click(await screen.findByRole('button', { name: 'Cancelar' }));
   await act(async () => {
     await router.navigate(-1);
   });
+  await userEvent.click(await screen.findByRole('button', { name: 'Salir sin guardar' }));
   await waitFor(() => expect(router.state.location.pathname).toBe('/other'));
 });
 it('beforeunload solo se activa con cambios/operaciones y limpia el listener al desmontarse', async () => {
@@ -96,11 +95,10 @@ it('beforeunload solo se activa con cambios/operaciones y limpia el listener al 
   expect(check()).toBe(false);
 });
 it('una operación en curso impide cambiar de contexto hasta finalizar', async () => {
-  const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
   const { router } = setup();
   await userEvent.click(screen.getByRole('button', { name: 'Iniciar operación' }));
   await userEvent.click(screen.getByRole('link', { name: 'Otra sección' }));
-  expect(alert).toHaveBeenCalledOnce();
+  expect(await screen.findByRole('log')).toHaveTextContent('Espera a que termine');
   expect(router.state.location.pathname).toBe('/edit');
   await userEvent.click(screen.getByRole('button', { name: 'Finalizar operación' }));
   await userEvent.click(screen.getByRole('link', { name: 'Otra sección' }));

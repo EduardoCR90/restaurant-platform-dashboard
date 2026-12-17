@@ -1,4 +1,7 @@
-import { supportsExtendedPresets } from '../../../shared/stable-template.ts';
+import {
+  compareTemplateVersions,
+  supportsExtendedPresets,
+} from '../../../shared/stable-template.ts';
 import { pageAvailabilityRequest } from '../../../shared/page-availability.ts';
 import { executePageAvailability } from '../_shared/page-availability.ts';
 import {
@@ -34,6 +37,20 @@ Deno.serve(
     let publicationId: string | undefined;
     const admin = publicationAdmin();
     const dependencies: ContentDependencies = {
+      supportsSchedules: async (restaurantId) => {
+        const { data, error } = await admin
+          .from('restaurant_websites')
+          .select('installed_version')
+          .eq('restaurant_id', restaurantId)
+          .maybeSingle();
+        if (error) throw new HttpError(503, 'No se pudo comprobar la versión instalada de la web.');
+        const version = data?.installed_version;
+        return (
+          typeof version === 'string' &&
+          /^\d+\.\d+\.\d+$/.test(version) &&
+          compareTemplateVersions(version, '0.13.0') >= 0
+        );
+      },
       canManageDesign: async () => {
         if (designPermission !== undefined) return designPermission;
         const { data, error } = await client.rpc('is_platform_admin');
@@ -199,7 +216,7 @@ Deno.serve(
     }
     let result: unknown;
     if (
-      (input.action === 'publish' && input.scope !== 'appearance') ||
+      (input.action === 'publish' && (!input.scope || input.scope === 'schedule')) ||
       input.action === 'restore'
     ) {
       const store = await dependencies.authorize(input.restaurantId);
@@ -216,6 +233,7 @@ Deno.serve(
           kind,
           document,
           previous,
+          touchedFields,
         ) => {
           if (
             kind === 'page' &&
@@ -252,6 +270,9 @@ Deno.serve(
                 row.language,
                 session.engine(lease),
                 terms,
+                touchedFields
+                  ? (path) => touchedFields.some((field) => path.startsWith(`["${field}",`))
+                  : undefined,
               );
             return { translations };
           } catch (error) {

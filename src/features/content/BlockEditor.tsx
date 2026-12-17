@@ -1,3 +1,4 @@
+import { useEditorialFeedback } from '../../app/EditorialFeedback';
 import { useEffect, useId, useRef, useState } from 'react';
 import { StatusBanner } from '../../components/StatusBanner';
 import { blockNames, type JsonRecord } from '../../../shared/content';
@@ -22,6 +23,7 @@ export function BlockEditor({
   onChange: (blocks: JsonRecord[]) => void;
   options: ReferenceOptions;
 }) {
+  const { confirm } = useEditorialFeedback();
   const blocks = Array.isArray(value) ? value.map(asRecord) : [];
   const library = useRef<HTMLDetailsElement>(null);
   const addedBlock = useRef<HTMLElement>(null);
@@ -35,13 +37,16 @@ export function BlockEditor({
     library.current.open = true;
     library.current.querySelector<HTMLInputElement>('input')?.focus();
   };
-  const add = (type: BlockType) => {
+  const add = async (type: BlockType) => {
     if (
       historical &&
       !blocks.length &&
-      !window.confirm(
-        'Al publicar, los nuevos bloques sustituirán las secciones originales de esta página. El contenido original se conservará. Para recuperarlo, quita todos los bloques y vuelve a publicar. ¿Añadir el primer componente?',
-      )
+      !(await confirm({
+        title: '¿Añadir el primer componente?',
+        description:
+          'Al publicar, los nuevos bloques sustituirán las secciones originales de esta página. El contenido original se conservará. Para recuperarlo, quita todos los bloques y vuelve a publicar.',
+        action: 'Añadir componente',
+      }))
     )
       return;
     const key = crypto.randomUUID();
@@ -129,15 +134,17 @@ export function BlockEditor({
               {canEditBlocks && (
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={async () => {
                     const restoreNote =
                       historical && blocks.length === 1
                         ? ' Al publicar se recuperará la composición original.'
                         : '';
                     if (
-                      window.confirm(
-                        `¿Quitar este bloque de la composición? Se conservarán sus imágenes.${restoreNote}`,
-                      )
+                      await confirm({
+                        title: '¿Quitar este bloque?',
+                        description: `Las imágenes seguirán disponibles.${restoreNote}`,
+                        action: 'Quitar bloque',
+                      })
                     )
                       onChange(blocks.filter((_, n) => n !== i));
                   }}

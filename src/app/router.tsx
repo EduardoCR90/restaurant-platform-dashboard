@@ -1,3 +1,4 @@
+import { EditorialFeedbackProvider } from './EditorialFeedback';
 import { lazyScreen } from './lazy-screen';
 import { UserDirectory } from '../features/settings/UserDirectory';
 import { ComponentDocumentation } from '../features/content/ComponentLibrary';
@@ -23,6 +24,9 @@ import { RestaurantLanguages } from '../features/translations/RestaurantLanguage
 import { singletonIds, kindSchema } from '../../shared/content';
 const ContentList = lazyScreen<Record<never, never>>(() =>
   import('../features/content/ContentPages').then((m) => ({ default: m.ContentList })),
+);
+const ScopedEditorial = lazyScreen<{ restaurantId: string; scope: 'menu-order' | 'schedule' }>(() =>
+  import('../features/content/ScopedEditorial').then((m) => ({ default: m.ScopedEditorial })),
 );
 const ContentEditor = lazyScreen<{ appearanceTarget?: Restaurant }>(() =>
   import('../features/content/ContentPages').then((m) => ({ default: m.ContentEditor })),
@@ -65,11 +69,26 @@ function RouteFocus() {
 function RootFrame() {
   return (
     <AuthProvider>
-      <UnsavedChangesProvider>
-        <RouteFocus />
-        <Outlet />
-      </UnsavedChangesProvider>
+      <EditorialFeedbackProvider>
+        <UnsavedChangesProvider>
+          <RouteFocus />
+          <Outlet />
+        </UnsavedChangesProvider>
+      </EditorialFeedbackProvider>
     </AuthProvider>
+  );
+}
+function ScopedEditorialRoute({ scope }: { scope: 'menu-order' | 'schedule' }) {
+  const { restaurant, contentAllowed } = useRestaurant();
+  if (!restaurant || !contentAllowed) return <Navigate to="/" replace />;
+  return (
+    <Suspense fallback={<Loading />}>
+      <ScopedEditorial
+        key={`${restaurant.id}/${scope}`}
+        restaurantId={restaurant.id}
+        scope={scope}
+      />
+    </Suspense>
   );
 }
 function EditorRoute() {
@@ -114,6 +133,14 @@ function appRoutes() {
           <Route path="administration/settings" element={<SettingsPage />} />
           <Route index element={<HomePage />} />
           <Route path="documentacion-componentes" element={<ComponentDocumentation />} />
+          <Route
+            path="content/category/order"
+            element={<ScopedEditorialRoute scope="menu-order" />}
+          />
+          <Route
+            path="content/settings/schedule"
+            element={<ScopedEditorialRoute scope="schedule" />}
+          />
           <Route
             path="content/:kind"
             element={
