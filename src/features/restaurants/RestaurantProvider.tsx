@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   loadRestaurantWeb,
   loadWorkspace,
@@ -12,6 +12,9 @@ type Value = {
   restaurant: Restaurant | null;
   select: (id: string) => void;
   reload: () => Promise<void>;
+  refreshWebsite: () => void;
+  notifyWebsiteChanged: (id: string) => void;
+  websiteRevision: number;
   loading: boolean;
   error: string;
   role: Role | null;
@@ -29,9 +32,12 @@ export function RestaurantProvider({ children }: { children: ReactNode }) {
   const [selected, setSelected] = useState('');
   const [web, setWeb] = useState<{
     restaurantId: string;
+    revision: number;
     state: Value['websiteState'];
     value: Value['website'];
   }>();
+  const [websiteRevision, setWebsiteRevision] = useState(0);
+  const refreshWebsite = useCallback(() => setWebsiteRevision((revision) => revision + 1), []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   async function reload() {
@@ -79,20 +85,39 @@ export function RestaurantProvider({ children }: { children: ReactNode }) {
   const restaurant =
     data?.restaurants.find((r) => r.id === selected) || data?.restaurants[0] || null;
   const restaurantId = restaurant?.id;
+  function notifyWebsiteChanged(id: string) {
+    if (id === restaurantId) refreshWebsite();
+    if (typeof BroadcastChannel !== 'undefined') {
+      const channel = new BroadcastChannel('codecanario-website');
+      channel.postMessage(id);
+      channel.close();
+    }
+  }
+
   useEffect(() => {
     if (!restaurantId || restaurant?.status !== 'active') return;
     let active = true;
+    setWeb({ restaurantId, revision: websiteRevision, state: 'loading', value: null });
     void loadRestaurantWeb(restaurantId)
       .then((value) => {
-        if (active) setWeb({ restaurantId, state: 'checked', value });
+        if (active) setWeb({ restaurantId, revision: websiteRevision, state: 'checked', value });
       })
       .catch(() => {
-        if (active) setWeb({ restaurantId, state: 'error', value: null });
+        if (active)
+          setWeb({ restaurantId, revision: websiteRevision, state: 'error', value: null });
       });
     return () => {
       active = false;
     };
-  }, [restaurantId, restaurant?.status, session?.user.id]);
+  }, [restaurantId, restaurant?.status, session?.user.id, websiteRevision]);
+  useEffect(() => {
+    if (!restaurantId || typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel('codecanario-website');
+    channel.onmessage = (event) => {
+      if (event.data === restaurantId) refreshWebsite();
+    };
+    return () => channel.close();
+  }, [restaurantId, refreshWebsite]);
   const role =
     data?.memberships.find(
       (m) =>
@@ -114,7 +139,11 @@ export function RestaurantProvider({ children }: { children: ReactNode }) {
     restaurant?.status === 'active' &&
     (data?.admin === true || role === 'restaurant_owner' || role === 'restaurant_manager');
   const currentWeb =
-    restaurant?.status === 'active' && web?.restaurantId === restaurantId ? web : undefined;
+    restaurant?.status === 'active' &&
+    web?.restaurantId === restaurantId &&
+    web?.revision === websiteRevision
+      ? web
+      : undefined;
   function select(id: string) {
     if (!data?.restaurants.some((r) => r.id === id)) return;
     setWeb(undefined);
@@ -132,6 +161,9 @@ export function RestaurantProvider({ children }: { children: ReactNode }) {
         restaurant,
         select,
         reload,
+        refreshWebsite,
+        notifyWebsiteChanged,
+        websiteRevision,
         loading,
         error,
         role,

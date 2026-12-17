@@ -802,6 +802,7 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   await expect(provisioning.getByText('Diseño seleccionado · Lagar')).toBeVisible();
   await expect(provisioning.getByLabel('Template versionado')).toHaveCount(0);
   await provisioning.getByRole('button', { name: 'Continuar' }).click();
+  await provisioning.getByText('Colores avanzados', { exact: true }).click();
   await provisioning.getByLabel('Valor de color: Acento', { exact: true }).fill('#664433');
   await expect(
     provisioning.getByLabel('Valor de color: Fondo general', { exact: true }),
@@ -1894,10 +1895,20 @@ test('Super Admin guarda, publica y restablece una personalización del restaura
   await page.goto(`/administration/settings?restaurante=${b}`);
   await page.getByText('Personalización visual', { exact: true }).click();
   await page.getByText('Personalización de colores', { exact: true }).click();
+  await page.getByText('Colores avanzados', { exact: true }).click();
   const background = page.getByRole('textbox', { name: 'Valor de color: Fondo general' });
   await expect(background).toHaveAttribute('placeholder', '#fff4df');
   await background.fill('#112233');
   await expect(page.getByText(/combinaciones para revisar/)).toBeVisible();
+  const card = page.locator('.palette-preview-card');
+  await expect(card).toBeVisible();
+  await page.getByRole('button', { name: 'Con foco', exact: true }).click();
+  await expect(page.locator('.palette-preview .color-token-primary')).toHaveCSS(
+    'outline-style',
+    'solid',
+  );
+  await page.getByRole('button', { name: 'Al pasar el puntero', exact: true }).click();
+  await expect(page.locator('.palette-preview')).toHaveAttribute('data-color-state', 'hover');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page
     .locator('.palette-preview')
@@ -1910,7 +1921,7 @@ test('Super Admin guarda, publica y restablece una personalización del restaura
   await page.getByRole('button', { name: 'Publicar cambios ↗' }).click();
   await resolveConfirmation(page, true);
   await expect.poll(() => published.theme.colors).toEqual({ background: '#112233' });
-  await page.getByRole('button', { name: 'Restablecer toda la paleta' }).click();
+  await page.getByRole('button', { name: 'Usar la paleta del diseño' }).click();
   await expect(background).toHaveValue('');
 });
 
@@ -2296,67 +2307,84 @@ test('el propietario descarga un QR personalizado y escaneable en PNG y SVG en m
     blockedBrowserRequests++;
     return route.fulfill({ status: 403, body: 'CORS Origin not allowed' });
   });
+  let confirmedUrl: string | null = 'https://restaurant.example.org/published/';
   await page.route('**/rest/v1/rpc/restaurant_web_summary', (route) =>
     route.fulfill({
-      json: {
-        url: 'https://restaurant.example.org/published/',
-        confirmedAt: '2026-12-10T10:00:00Z',
-      },
+      json: confirmedUrl ? { url: confirmedUrl, confirmedAt: '2026-12-10T10:00:00Z' } : null,
     }),
   );
   await page.goto('/content/dish');
   const qr = page.getByRole('region', { name: 'Código QR de la carta' });
   await expect(qr.getByRole('img')).toBeVisible();
   expect(await qr.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
-  for (const format of ['PNG', 'SVG']) {
-    const [download] = await Promise.all([
-      page.waitForEvent('download'),
-      qr.getByText('Descargar ' + format).click(),
-    ]);
-    const mime = format === 'SVG' ? 'image/svg+xml' : 'image/png';
-    expect(download.suggestedFilename()).toBe('carta-test.' + format.toLowerCase());
-    const bytes = await readFile((await download.path())!);
-    if (format === 'SVG') {
-      expect(bytes.toString()).toContain('data:image/png;base64,' + fixture);
-    } else {
-      expect(bytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+  async function decodeQr(url: string) {
+    for (const format of ['PNG', 'SVG']) {
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        qr.getByText('Descargar ' + format).click(),
+      ]);
+      const mime = format === 'SVG' ? 'image/svg+xml' : 'image/png';
+      expect(download.suggestedFilename()).toBe('carta-test.' + format.toLowerCase());
+      const bytes = await readFile((await download.path())!);
+      if (format === 'SVG') {
+        expect(bytes.toString()).toContain('data:image/png;base64,' + fixture);
+      } else {
+        expect(bytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+      }
+      const raster = await page.evaluate(
+        async ({ mime, base64 }) => {
+          const uri = URL.createObjectURL(
+            new Blob([Uint8Array.from(atob(base64), (value) => value.charCodeAt(0))], {
+              type: mime,
+            }),
+          );
+          try {
+            const image = new Image();
+            image.src = uri;
+            await image.decode();
+            const canvas = document.createElement('canvas');
+            const size = formatSize(image.naturalWidth);
+            canvas.width = canvas.height = size;
+            const context = canvas.getContext('2d')!;
+            context.fillStyle = '#fff';
+            context.fillRect(0, 0, size, size);
+            context.imageSmoothingEnabled = false;
+            context.drawImage(image, 0, 0, size, size);
+            return { size, rgba: Array.from(context.getImageData(0, 0, size, size).data) };
+          } finally {
+            URL.revokeObjectURL(uri);
+          }
+          function formatSize(width: number) {
+            return width > 500 ? Math.floor(width / 2) : width < 100 ? width * 8 : width;
+          }
+        },
+        { mime, base64: bytes.toString('base64') },
+      );
+      expect(
+        raster.rgba.some(
+          (red, i, data) => i % 4 === 0 && red === 50 && data[i + 1] === 86 && data[i + 2] === 73,
+        ),
+      ).toBe(true);
+      expect(jsQR(new Uint8ClampedArray(raster.rgba), raster.size, raster.size)?.data).toBe(url);
     }
-    const raster = await page.evaluate(
-      async ({ mime, base64 }) => {
-        const uri = URL.createObjectURL(
-          new Blob([Uint8Array.from(atob(base64), (value) => value.charCodeAt(0))], { type: mime }),
-        );
-        try {
-          const image = new Image();
-          image.src = uri;
-          await image.decode();
-          const canvas = document.createElement('canvas');
-          const size = formatSize(image.naturalWidth);
-          canvas.width = canvas.height = size;
-          const context = canvas.getContext('2d')!;
-          context.fillStyle = '#fff';
-          context.fillRect(0, 0, size, size);
-          context.imageSmoothingEnabled = false;
-          context.drawImage(image, 0, 0, size, size);
-          return { size, rgba: Array.from(context.getImageData(0, 0, size, size).data) };
-        } finally {
-          URL.revokeObjectURL(uri);
-        }
-        function formatSize(width: number) {
-          return width > 500 ? Math.floor(width / 2) : width < 100 ? width * 8 : width;
-        }
-      },
-      { mime, base64: bytes.toString('base64') },
-    );
-    expect(
-      raster.rgba.some(
-        (red, i, data) => i % 4 === 0 && red === 50 && data[i + 1] === 86 && data[i + 2] === 73,
-      ),
-    ).toBe(true);
-    expect(jsQR(new Uint8ClampedArray(raster.rgba), raster.size, raster.size)?.data).toBe(
-      'https://restaurant.example.org/published/carta/',
-    );
   }
+  await decodeQr('https://restaurant.example.org/published/carta/');
+  await qr.getByRole('button', { name: 'Regenerar QR' }).click();
+  await expect(qr.getByRole('img')).toBeVisible();
+  await expect(qr.getByText('La dirección de la carta ha cambiado.')).toHaveCount(0);
+  confirmedUrl = null;
+  await qr.getByRole('button', { name: 'Regenerar QR' }).click();
+  await expect(qr.getByText(/dirección pública verificada/)).toBeVisible();
+  await expect(qr.getByRole('img')).toHaveCount(0);
+  confirmedUrl = 'https://new.restaurant.example.org/';
+  await page.evaluate((id) => {
+    const channel = new BroadcastChannel('codecanario-website');
+    channel.postMessage(id);
+    channel.close();
+  }, restaurantId);
+  await expect(qr.getByRole('img')).toBeVisible();
+  await expect(qr.getByText('La dirección de la carta ha cambiado.')).toBeVisible();
+  await decodeQr('https://new.restaurant.example.org/carta/');
 
   expect(requests).toBeGreaterThan(0);
   expect(blockedBrowserRequests).toBe(0);
@@ -2411,8 +2439,8 @@ test('orden global y horarios se editan, publican y restauran sin desbordamiento
     { id: b, title: 'Principales', visible: true },
   ];
   const initialHours = [{ _key: 'legacy', days: 'Lunes a viernes', time: '09:00-11:00' }];
-  let order = [a, b];
-  let draftOrder: string[] | undefined;
+  let order: string[] | null = [a, b];
+  let draftOrder: string[] | null | undefined;
   let schedule: Record<string, unknown> = { hours: initialHours };
   let draftSchedule: Record<string, unknown> | undefined;
   let publishCount = 0;
@@ -2455,7 +2483,7 @@ test('orden global y horarios se editan, publican y restauran sin desbordamiento
       if (sorting) draftOrder = undefined;
       else draftSchedule = undefined;
     }
-    const scopedDraft = sorting ? Boolean(draftOrder) : Boolean(draftSchedule);
+    const scopedDraft = sorting ? draftOrder !== undefined : Boolean(draftSchedule);
     const snapshot = {
       id: 'restaurant-settings',
       kind: 'settings',
@@ -2464,7 +2492,9 @@ test('orden global y horarios se editan, publican y restauran sin desbordamiento
       scopedDraft,
       schedulingAvailable: true,
       scopeCategories: sorting ? rows : undefined,
-      document: sorting ? { categoryOrder: draftOrder ?? order } : (draftSchedule ?? schedule),
+      document: sorting
+        ? { categoryOrder: draftOrder === undefined ? order : draftOrder }
+        : (draftSchedule ?? schedule),
       publicationId: input.operationId,
     };
     await route.fulfill({
@@ -2508,6 +2538,13 @@ test('orden global y horarios se editan, publican y restauran sin desbordamiento
   await publish.click();
   await resolveConfirmation(page, true);
   await expect.poll(() => order).toEqual([a, b]);
+  await page.getByRole('button', { name: 'Restaurar orden heredado' }).click();
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  await expect(publish).toBeEnabled();
+  expect(order).toEqual([a, b]);
+  await publish.click();
+  await resolveConfirmation(page, true);
+  await expect.poll(() => order).toBeNull();
 
   await page.goto('/content/settings/schedule');
   await expect(page.getByRole('button', { name: 'Convertir al editor visual' })).toBeVisible();
@@ -2515,7 +2552,15 @@ test('orden global y horarios se editan, publican y restauran sin desbordamiento
   await page.getByRole('button', { name: 'Añadir grupo de días' }).click();
   const second = page.getByRole('group', { name: 'Grupo 2', exact: true });
   await expect(second.getByLabel('Apertura', { exact: false })).toHaveCount(0);
+  const monday = second.getByRole('button', { name: 'Lunes', exact: true });
+  await monday.click();
+  await second.getByLabel('Apertura', { exact: false }).fill('10:00');
+  await second.getByLabel('Cierre', { exact: false }).fill('12:00');
+  await expect(page.getByText(/Se solapan los horarios/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Guardar borrador' })).toBeDisabled();
   await second.getByRole('button', { name: 'Sábado' }).click();
+  await monday.click();
+  await expect(page.getByText(/Se solapan los horarios/)).toHaveCount(0);
   await second.getByLabel('Apertura', { exact: false }).fill('22:00');
   await second.getByLabel('Cierre', { exact: false }).fill('02:00');
   await expect(second.getByText('Cierra al día siguiente.')).toBeVisible();
@@ -2548,5 +2593,5 @@ test('orden global y horarios se editan, publican y restauran sin desbordamiento
   await expect(page.getByRole('textbox', { name: 'Mensaje del aviso' })).toHaveValue(
     'Cerrado por descanso',
   );
-  expect(publishCount).toBe(3);
+  expect(publishCount).toBe(4);
 });

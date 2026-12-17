@@ -26,3 +26,7 @@ No requiere migración SQL, nuevos secretos ni modificación de documentos. Los 
 - Salitre: cuatro páginas comparadas con el commit anterior fijado en CI, en móvil/escritorio, con geometría, estilos y PNG idénticos. Fotos sintéticas y demo; no hay escrituras de prueba en Sanity.
 
 Para revisar desde el navegador: entrar con un usuario autorizado, abrir configuración sin guardar y comprobar los controles. Una prueba real de cambio visual exige guardar/publicar deliberadamente; el despliegue de esta iteración no cambia contenido por sí solo. No usar este procedimiento como autorización para modificar otros restaurantes.
+
+## Previews y colores
+
+Las previews de Inicio y Carta salen de la build del template y muestran el mismo selector de la Carta que recibe un restaurante. El playground permite comprobar normal, puntero y foco con el mismo contrato cromático y la hoja portable del template. «Colores avanzados» agrupa las excepciones. «Usar la paleta del diseño» restablece la herencia en el borrador, que sigue requiriendo publicación.

@@ -54,3 +54,7 @@ Los textos alternativos del logotipo y de la imagen social global heredan el
 original cuando falta una traducción vigente. Las traducciones disponibles
 siguen aplicándose. La validación del resto del contenido editorial conserva
 sus reglas.
+
+## QR tras publicar una dirección o un logotipo
+
+Carta muestra el destino exacto y permite «Regenerar QR». La operación vuelve a comprobar la URL verificada y solicita el logotipo publicado para el restaurante activo. Las descargas previas se invalidan mientras se prepara la nueva imagen. Tras confirmar un dominio o publicar apariencia, el dashboard actualiza las vistas abiertas del mismo restaurante. Un cambio de URL puede requerir reimpresión si no se mantiene una redirección. Un cambio de logotipo conserva el destino de los QR ya impresos.

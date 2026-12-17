@@ -4,5 +4,12 @@
   "commit": "5d3062c63cd16cbe9b1864f0c85d311ce23abd6a",
   "source": "src/types/visual.ts",
   "file": "shared/visual.ts",
-  "sha256": "960884911a99d6cc8ef8e82e5b718a1b1c13fe17d252a55037e165f2b3db3292"
+  "sha256": "960884911a99d6cc8ef8e82e5b718a1b1c13fe17d252a55037e165f2b3db3292",
+  "controlStyles": {
+    "version": "0.15.0",
+    "commit": "9ca28ae392589adc0f6433b7428fbb7fd150194d",
+    "source": "src/styles/color-controls.css",
+    "file": "shared/color-controls.css",
+    "sha256": "ddb4309183f6763f62a324fffb71fa619fb5388a51fda97668722c9b975168b3"
+  }
 }

@@ -1,4 +1,5 @@
 import { useId, useState, type CSSProperties } from 'react';
+import '../../../shared/color-controls.css';
 import { suggestPalette } from '../../../shared/palette-suggestions';
 import { useEditorialFeedback } from '../../app/EditorialFeedback';
 import { StatusBanner } from '../../components/StatusBanner';
@@ -29,6 +30,7 @@ export function PaletteEditor({
 }) {
   const id = useId();
   const { confirm, toast } = useEditorialFeedback();
+  const [previewState, setPreviewState] = useState<'normal' | 'hover' | 'focus'>('normal');
   const [undo, setUndo] = useState<{ previous: PaletteOverrides; applied: PaletteOverrides }>();
   async function applySuggestions() {
     const next = suggestPalette(theme, value);
@@ -54,6 +56,12 @@ export function PaletteEditor({
   const colors = effectivePalette(resolved);
   const custom = validPalette(value);
   const warnings = paletteContrast(resolved);
+  const priorWarnings = paletteContrast(
+    undo ? resolveVisualTheme({ ...theme, colors: validPalette(undo.previous) }) : base,
+  );
+  const resolvedWarnings = priorWarnings.filter(
+    ({ label }) => !warnings.some((w) => w.label === label),
+  );
   const invalid = paletteKeys.filter((key) => value[key] && !custom[key]);
   const style = Object.fromEntries(
     paletteKeys.map((key) => [paletteVariable(key), colors[key]]),
@@ -68,9 +76,29 @@ export function PaletteEditor({
   const controls = (
     <>
       <p>Deja un campo vacío para heredar su color. Los cambios se aplican al publicar la web.</p>
+      <fieldset className="palette-preview-modes">
+        <legend>Estado de la vista previa</legend>
+        {(
+          [
+            ['normal', 'Normal'],
+            ['hover', 'Al pasar el puntero'],
+            ['focus', 'Con foco'],
+          ] as const
+        ).map(([state, label]) => (
+          <button
+            type="button"
+            key={state}
+            aria-pressed={previewState === state}
+            onClick={() => setPreviewState(state)}
+          >
+            {label}
+          </button>
+        ))}
+      </fieldset>
       <figure
         className="palette-preview"
         style={style}
+        data-color-state={previewState}
         aria-label="Vista previa de la paleta cromática"
       >
         <div className="palette-preview-nav">
@@ -79,20 +107,36 @@ export function PaletteEditor({
         </div>
         <div className="palette-preview-body">
           <div>
-            <strong>Una mesa para compartir</strong>
+            <h3>Una mesa para compartir</h3>
             <p>Un menú de temporada junto al mar.</p>
-            <span className="palette-preview-link">Descubre la carta</span>
+            <a className="color-token-link" href={'#' + id + '-sample'}>
+              Descubre la carta
+            </a>
           </div>
-          <div className="palette-preview-card">Menú de temporada</div>
+          <hr className="color-token-rule" />
+          <div className="palette-preview-card color-token-card" id={id + '-sample'}>
+            Menú de temporada
+          </div>
           <div className="palette-preview-actions">
-            <span>Reservar mesa</span>
-            <span>Más información</span>
+            <button type="button" className="color-token-primary">
+              Reservar mesa
+            </button>
+            <button type="button" className="color-token-secondary">
+              Más información
+            </button>
           </div>
         </div>
         <figcaption className="palette-preview-footer">Contacto y horarios</figcaption>
       </figure>
-      <button type="button" disabled={!Object.keys(value).length} onClick={() => onChange({})}>
-        Restablecer toda la paleta
+      <button
+        type="button"
+        disabled={!Object.keys(value).length}
+        onClick={() => {
+          onChange({});
+          setUndo(undefined);
+        }}
+      >
+        Usar la paleta del diseño
       </button>
       {invalid.length > 0 && (
         <StatusBanner
@@ -101,6 +145,9 @@ export function PaletteEditor({
           description="Escribe seis dígitos hexadecimales precedidos por # o borra el campo para heredar."
         />
       )}
+      <p className="palette-contrast-summary" aria-live="polite">
+        {resolvedWarnings.length} contrastes resueltos · {warnings.length} pendientes
+      </p>
       <details className="palette-contrast">
         <summary>
           {warnings.length
@@ -111,11 +158,19 @@ export function PaletteEditor({
           Comprobación WCAG AA local. Los avisos incluyen los colores heredados. Puedes revisar las
           sugerencias antes de decidir.
         </p>
+        {resolvedWarnings.length > 0 && (
+          <ul aria-label="Contrastes resueltos">
+            {resolvedWarnings.map(({ label }) => (
+              <li key={label}>{label} · Resuelto</li>
+            ))}
+          </ul>
+        )}
         {warnings.length > 0 && (
-          <ul>
+          <ul aria-label="Contrastes pendientes">
             {warnings.map(({ label, foreground, background, minimum, ratio, candidates }) => (
               <li key={label}>
-                <strong>{label}</strong> · {colors[foreground]} sobre {colors[background]} ofrece{' '}
+                <strong>{label}</strong> · {paletteFields[foreground][1]} ({colors[foreground]})
+                sobre {paletteFields[background][1]} ({colors[background]}) ofrece{' '}
                 {ratio.toFixed(2)}:1. Usa al menos {minimum}:1.
                 {candidates.length > 0 && (
                   <>
@@ -144,54 +199,57 @@ export function PaletteEditor({
           </button>
         )}
       </details>
-      {groups.map((group) => (
-        <fieldset className="palette-group" key={group}>
-          <legend>{group}</legend>
-          {paletteKeys
-            .filter((key) => paletteFields[key][0] === group)
-            .map((key) => {
-              const [, label, help] = paletteFields[key];
-              const description = `${id}-${key}-help`;
-              return (
-                <div className="palette-entry" key={key}>
-                  <div>
-                    <strong>{label}</strong>
-                    <p id={description}>
-                      {help} Predeterminado: {defaults[key]}.
-                    </p>
+      <details className="palette-advanced">
+        <summary>Colores avanzados</summary>
+        {groups.map((group) => (
+          <fieldset className="palette-group" key={group}>
+            <legend>{group}</legend>
+            {paletteKeys
+              .filter((key) => paletteFields[key][0] === group)
+              .map((key) => {
+                const [, label, help] = paletteFields[key];
+                const description = `${id}-${key}-help`;
+                return (
+                  <div className="palette-entry" key={key}>
+                    <div>
+                      <strong>{label}</strong>
+                      <p id={description}>
+                        {help} Predeterminado: {defaults[key]}.
+                      </p>
+                    </div>
+                    <div className="palette-inputs">
+                      <input
+                        aria-label={`Selector de color: ${label}`}
+                        type="color"
+                        value={custom[key] ?? defaults[key]}
+                        onChange={(event) => set(key, event.target.value)}
+                      />
+                      <input
+                        aria-label={`Valor de color: ${label}`}
+                        aria-describedby={description}
+                        aria-invalid={invalid.includes(key) || undefined}
+                        value={value[key] ?? ''}
+                        placeholder={defaults[key]}
+                        pattern="#[0-9a-fA-F]{6}"
+                        maxLength={7}
+                        spellCheck={false}
+                        onChange={(event) => set(key, event.target.value.trim())}
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Restablecer ${label}`}
+                        disabled={!value[key]}
+                        onClick={() => set(key, '')}
+                      >
+                        Restablecer
+                      </button>
+                    </div>
                   </div>
-                  <div className="palette-inputs">
-                    <input
-                      aria-label={`Selector de color: ${label}`}
-                      type="color"
-                      value={custom[key] ?? defaults[key]}
-                      onChange={(event) => set(key, event.target.value)}
-                    />
-                    <input
-                      aria-label={`Valor de color: ${label}`}
-                      aria-describedby={description}
-                      aria-invalid={invalid.includes(key) || undefined}
-                      value={value[key] ?? ''}
-                      placeholder={defaults[key]}
-                      pattern="#[0-9a-fA-F]{6}"
-                      maxLength={7}
-                      spellCheck={false}
-                      onChange={(event) => set(key, event.target.value.trim())}
-                    />
-                    <button
-                      type="button"
-                      aria-label={`Restablecer ${label}`}
-                      disabled={!value[key]}
-                      onClick={() => set(key, '')}
-                    >
-                      Restablecer
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-        </fieldset>
-      ))}
+                );
+              })}
+          </fieldset>
+        ))}
+      </details>
     </>
   );
   return expanded ? (

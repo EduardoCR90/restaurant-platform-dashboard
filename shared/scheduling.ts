@@ -100,6 +100,7 @@ export function hoursConflict(rows: readonly OpeningHours[]) {
     if (!value?.weekdays || !value.periods) continue;
     for (const day of value.weekdays) {
       for (const period of value.periods) {
+        if (!openingPeriod.safeParse(period).success) continue;
         const start = minutes(period.start);
         const end = minutes(period.end);
         if (start === end)

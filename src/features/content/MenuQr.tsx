@@ -1,26 +1,40 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRestaurant } from '../restaurants/RestaurantProvider';
 import { contentApi } from '../../services/platform';
 import { StatusBanner } from '../../components/StatusBanner';
 import { publicMenuUrl } from './branding-assets';
 
 export function MenuQr() {
-  const { restaurant, website, websiteState } = useRestaurant();
+  const { restaurant, website, websiteState, websiteRevision, refreshWebsite } = useRestaurant();
   const id = restaurant?.id;
   const url = website?.confirmedAt ? publicMenuUrl(website.url) : null;
-  const [preview, setPreview] = useState<{ src: string; size: number; custom: boolean }>();
+  const revision = JSON.stringify([id, url, websiteRevision]);
+  const [rendered, setPreview] = useState<{
+    revision: string;
+    src: string;
+    size: number;
+    custom: boolean;
+  }>();
+  const preview = rendered?.revision === revision ? rendered : undefined;
+  const [previousAddress, setPreviousAddress] = useState<{ id: string; url: string }>();
+  const activePreview = useRef<typeof preview>(undefined);
+  useLayoutEffect(() => {
+    activePreview.current = preview;
+    return () => {
+      activePreview.current = undefined;
+    };
+  }, [preview]);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const [brandingRefresh, setBrandingRefresh] = useState(0);
   useEffect(() => {
     const refresh = () => {
-      if (document.visibilityState === 'visible') setBrandingRefresh((value) => value + 1);
+      if (document.visibilityState === 'visible') refreshWebsite();
     };
     document.addEventListener('visibilitychange', refresh);
     return () => document.removeEventListener('visibilitychange', refresh);
-  }, []);
+  }, [refreshWebsite]);
 
   useEffect(() => {
     let active = true;
@@ -28,26 +42,38 @@ export function MenuQr() {
     setPreview(undefined);
     setError('');
     setFeedback('');
-    if (!id || !url) return;
+    if (!id || !url || websiteState !== 'checked') return;
+    const key = 'codecanario:last-menu-qr:' + id;
+    try {
+      const previous = sessionStorage.getItem(key);
+      if (previous && previous !== url) setPreviousAddress({ id, url: previous });
+    } catch {
+      /* La dirección sigue verificada aunque no se pueda guardar la referencia. */
+    }
     void Promise.all([import('./menu-qr-render'), contentApi.menuQrLogo(id)])
       .then(async ([generator, png]) => {
         if (!active) return;
         const result = await generator.renderMenuQr(url, png);
         if (!active) return;
         src = URL.createObjectURL(result.svg);
-        setPreview({ src, size: result.size, custom: result.custom });
+        setPreview({ revision, src, size: result.size, custom: result.custom });
+        try {
+          sessionStorage.setItem(key, url);
+        } catch {
+          /* Almacenamiento opcional. */
+        }
       })
       .catch(() => {
         if (active)
           setError(
-            'No se pudo preparar el QR con la identidad publicada. Recarga para volver a intentarlo.',
+            'No se pudo preparar el QR con la identidad publicada. Pulsa «Regenerar QR» para volver a intentarlo.',
           );
       });
     return () => {
       active = false;
       if (src) URL.revokeObjectURL(src);
     };
-  }, [id, url, brandingRefresh]);
+  }, [id, url, revision, websiteState]);
 
   const filename = `carta-${restaurant?.slug ?? 'restaurante'}`;
   async function downloadPng() {
@@ -57,6 +83,7 @@ export function MenuQr() {
     try {
       const { menuQrPng } = await import('./menu-qr-render');
       const png = await menuQrPng(preview.src, preview.size);
+      if (activePreview.current !== preview) return;
       const src = URL.createObjectURL(png);
       const link = document.createElement('a');
       link.href = src;
@@ -95,6 +122,13 @@ export function MenuQr() {
             <a className="menu-qr-link" href={url} target="_blank" rel="noopener noreferrer">
               {url}
             </a>
+            {previousAddress?.id === id && previousAddress?.url !== url && (
+              <StatusBanner
+                tone="pending"
+                title="La dirección de la carta ha cambiado."
+                description="Los QR impresos para la URL anterior pueden dejar de funcionar si no se mantiene una redirección. Descarga y vuelve a imprimir el QR actualizado."
+              />
+            )}
             {preview && !preview.custom && <p>Usando logotipo genérico de CodeCanario.</p>}
             {preview && <p>Usa PNG para imprimir y SVG para maquetar o ampliar.</p>}
             {new URL(url).hostname.endsWith('.github.io') && (
@@ -133,6 +167,9 @@ export function MenuQr() {
             {!preview && !error && <p role="status">Generando código QR…</p>}
           </>
         )}
+        <button type="button" disabled={websiteState === 'loading'} onClick={refreshWebsite}>
+          Regenerar QR
+        </button>
         {feedback && <p role="status">{feedback}</p>}
         {error && <p role="alert">{error}</p>}
       </div>

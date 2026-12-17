@@ -43,13 +43,19 @@ export function PresetPreview({ preset }: { preset: PresetName }) {
         </div>
       </div>
       <picture>
-        <source media="(max-width: 520px)" srcSet={`/presets/${preset}-${route}-mobile.webp`} />
+        <source
+          media="(max-width: 520px)"
+          srcSet={`/presets/${preset}-${route}-mobile.webp`}
+          width="390"
+          height="1000"
+        />
         <img
           src={`/presets/${preset}-${route}.webp`}
           alt={`${route === 'home' ? 'Inicio' : 'Carta'} con el diseño ${current.label}`}
-          width="800"
-          height="500"
+          width="1440"
+          height="1000"
           loading="lazy"
+          decoding="async"
         />
       </picture>
       <figcaption>{current.description}</figcaption>

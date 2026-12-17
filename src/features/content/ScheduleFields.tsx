@@ -22,11 +22,13 @@ const initials = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 export function ScheduleFields({
   hours,
   closures,
+  conflict,
   onHours,
   onClosures,
 }: {
   hours: OpeningHours[];
   closures: Closures;
+  conflict?: string;
   onHours: (value: OpeningHours[]) => void;
   onClosures: (value: Closures) => void;
 }) {
@@ -39,6 +41,7 @@ export function ScheduleFields({
         <p>
           Selecciona los días que tienen el mismo horario. Añade un tramo por cada apertura del día.
         </p>
+        <div aria-live="polite">{conflict && <p className="error">{conflict}</p>}</div>
         <div className="schedule-groups">
           {hours.map((row, index) => {
             const periods = row.periods;

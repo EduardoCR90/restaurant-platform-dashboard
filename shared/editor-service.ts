@@ -400,7 +400,7 @@ const scheduleSchema = z.object({
   hours: z.array(hoursGroup).max(50).optional(),
   closures: closureSettings.nullable().optional(),
 });
-const menuOrderSchema = z.object({ categoryOrder: z.array(documentId).max(1000).optional() });
+const menuOrderSchema = z.object({ categoryOrder: z.array(documentId).max(1000).nullish() });
 const equivalent = (left: unknown, right: unknown) =>
   JSON.stringify(canonical(left ?? null)) === JSON.stringify(canonical(right ?? null));
 function hasScopedChanges(

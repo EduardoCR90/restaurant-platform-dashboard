@@ -19,7 +19,7 @@ function escapePattern(str: string) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function protect(source: string, terms: string[]) {
+function protect(source: string, terms: string[], ignoreCase = false) {
   const values: string[] = [];
   const normalized = terms.filter((value) => value.trim()).sort((a, b) => b.length - a.length);
   const pattern = new RegExp(
@@ -30,7 +30,7 @@ function protect(source: string, terms: string[]) {
       '\\+?\\d[\\d .()-]{7,}\\d',
       'ZXQV\\d+VQXZ',
     ].join('|'),
-    'gu',
+    ignoreCase ? 'giu' : 'gu',
   );
   const input = source.replace(pattern, (match) => {
     const index = values.push(match) - 1;
@@ -78,11 +78,26 @@ export async function translateDocument(
     if (!includePath(path)) continue;
     const current = existing.get(path);
     const sourceHash = await localizedHash(source);
-    if (current && (current.origin === 'manual' || current.sourceHash === sourceHash)) {
+    const brand =
+      kind === 'settings' && path === '["closures","message"]' && typeof doc.name === 'string'
+        ? doc.name.trim()
+        : '';
+    const originalNames = brand
+      ? (source.match(new RegExp(escapePattern(brand), 'giu')) ?? [])
+      : [];
+    const intactName = originalNames.every((name) => current?.text.includes(name));
+    if (
+      current &&
+      (current.origin === 'manual' || (intactName && current.sourceHash === sourceHash))
+    ) {
       fields.push(current);
       continue;
     }
-    const { input, restore } = protect(source, protectedTerms);
+    const { input, restore } = protect(
+      source,
+      brand ? [brand, ...protectedTerms] : protectedTerms,
+      !!brand,
+    );
     const row = {
       _type: 'editorialTranslationField' as const,
       _key: (await localizedHash(path)).slice(0, 32),
