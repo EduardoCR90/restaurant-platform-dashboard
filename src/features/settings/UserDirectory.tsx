@@ -5,7 +5,6 @@ import { useState, useEffect, type FormEvent } from 'react';
 import { adminOperation } from '../../services/platform';
 import { useRestaurant } from '../restaurants/RestaurantProvider';
 import { directoryResult, type DirectoryResult } from '../../../shared/user-directory';
-import { roles, type Role } from '../../../shared/access';
 import { ActionFeedback } from '../../components/ActionFeedback';
 
 const roleLabels = {
@@ -31,7 +30,7 @@ export function UserDirectory() {
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<DirectoryResult>({ users: [], invitations: [] });
   const [email, setEmail] = useState('');
-  const [selected, setSelected] = useState<Record<string, Role>>({});
+  const [selected, setSelected] = useState<Record<string, 'restaurant_owner'>>({});
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -119,7 +118,7 @@ export function UserDirectory() {
           />
         </label>
         <fieldset disabled={busy}>
-          <legend>Restaurantes y roles</legend>
+          <legend>Restaurantes que podrá gestionar como propietario</legend>
           {restaurants.map((restaurant) => (
             <div key={restaurant.id}>
               <label className="check">
@@ -137,26 +136,6 @@ export function UserDirectory() {
                 />
                 {restaurant.name}
               </label>
-              {selected[restaurant.id] && (
-                <label>
-                  Rol en {restaurant.name}
-                  <select
-                    value={selected[restaurant.id]}
-                    onChange={(event) =>
-                      setSelected((previous) => ({
-                        ...previous,
-                        [restaurant.id]: event.target.value as Role,
-                      }))
-                    }
-                  >
-                    {roles.map((role) => (
-                      <option key={role} value={role}>
-                        {roleLabels[role]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
             </div>
           ))}
         </fieldset>
@@ -198,10 +177,10 @@ export function UserDirectory() {
             user={user}
             restaurants={restaurants}
             busy={busy}
-            change={(restaurant_id, role, mode) =>
+            change={(restaurant_id, mode) =>
               void act(
                 'directory_access',
-                { user_id: user.id, restaurant_id, role, mode },
+                { user_id: user.id, restaurant_id, role: 'restaurant_owner', mode },
                 'Asignación actualizada.',
               )
             }
@@ -279,11 +258,10 @@ function UserAssignments({
   user: User;
   restaurants: { id: string; name: string }[];
   busy: boolean;
-  change: (restaurant: string, role: Role, mode: 'assign' | 'role' | 'revoke') => void;
+  change: (restaurant: string, mode: 'assign' | 'revoke') => void;
 }) {
   const { confirm } = useEditorialFeedback();
   const [restaurant, setRestaurant] = useState('');
-  const [role, setRole] = useState<Role>('restaurant_manager');
   return (
     <>
       {user.memberships.map((item) => (
@@ -293,29 +271,6 @@ function UserAssignments({
           </p>
           {item.status === 'active' && (
             <>
-              <label>
-                Rol en {item.name}
-                <select
-                  disabled={busy}
-                  value={item.role}
-                  onChange={async (event) => {
-                    const role = event.currentTarget.value as Role;
-                    if (
-                      await confirm({
-                        title: `¿Cambiar permisos en ${item.name}?`,
-                        action: 'Confirmar cambio',
-                      })
-                    )
-                      change(item.restaurant_id, role, 'role');
-                  }}
-                >
-                  {roles.map((value) => (
-                    <option key={value} value={value}>
-                      {roleLabels[value]}
-                    </option>
-                  ))}
-                </select>
-              </label>
               <button
                 type="button"
                 disabled={busy}
@@ -326,7 +281,7 @@ function UserAssignments({
                       action: 'Confirmar cambio',
                     })
                   )
-                    change(item.restaurant_id, item.role, 'revoke');
+                    change(item.restaurant_id, 'revoke');
                 }}
               >
                 Revocar acceso a {item.name}
@@ -355,16 +310,6 @@ function UserAssignments({
                 ))}
             </select>
           </label>
-          <label>
-            Rol para la asignación
-            <select value={role} onChange={(event) => setRole(event.target.value as Role)}>
-              {roles.map((value) => (
-                <option key={value} value={value}>
-                  {roleLabels[value]}
-                </option>
-              ))}
-            </select>
-          </label>
           <button
             type="button"
             disabled={
@@ -372,7 +317,7 @@ function UserAssignments({
               !restaurant ||
               user.memberships.some((m) => m.restaurant_id === restaurant && m.status === 'active')
             }
-            onClick={() => change(restaurant, role, 'assign')}
+            onClick={() => change(restaurant, 'assign')}
           >
             Asignar restaurante
           </button>

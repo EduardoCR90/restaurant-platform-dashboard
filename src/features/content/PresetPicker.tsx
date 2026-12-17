@@ -62,11 +62,11 @@ export function PresetPicker({
   onChange,
   extended,
 }: {
-  value: PresetName;
+  value?: PresetName;
   onChange: (value: PresetName) => void;
   extended: boolean;
 }) {
-  const [preview, setPreview] = useState(value);
+  const [preview, setPreview] = useState<PresetName>(value ?? 'elegant');
   return (
     <div className="design-picker">
       <label>
@@ -80,7 +80,11 @@ export function PresetPicker({
         <button type="button" disabled={preview === value} onClick={() => onChange(preview)}>
           Usar este diseño
         </button>
-        <span aria-live="polite">Diseño seleccionado · {presetCatalog[value].label}</span>
+        <span aria-live="polite">
+          {value
+            ? `Diseño seleccionado · ${presetCatalog[value].label}`
+            : 'Elige el diseño que quieres usar.'}
+        </span>
       </div>
     </div>
   );

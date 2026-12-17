@@ -1,3 +1,4 @@
+import { RestaurantProvisioningPanel } from '../features/settings/RestaurantProvisioningPanel';
 import { EditorialFeedbackProvider } from './EditorialFeedback';
 import { lazyScreen } from './lazy-screen';
 import { UserDirectory } from '../features/settings/UserDirectory';
@@ -127,6 +128,10 @@ function appRoutes() {
       <Route path="/auth/update-password" element={<AuthPage mode="update" />} />
       <Route element={<Protected />}>
         <Route element={<Workspace />}>
+          <Route
+            path="administration/restaurants/new"
+            element={<RestaurantProvisioningPanel create />}
+          />
           <Route path="administration/users" element={<UserDirectory />} />
           <Route path="administration/modules" element={<AdminPage area="modules" />} />
           <Route path="administration/removals" element={<AdminPage area="removals" />} />

@@ -1,3 +1,4 @@
+import { validateDomain } from './pages-domain.ts';
 import { logoUpload } from './restaurant-logo.ts';
 import { z } from 'zod';
 import { astroProvisioningJob } from './astro-provisioning.ts';
@@ -11,12 +12,20 @@ import {
 import { sanityProvisioningJob } from './sanity-provisioning.ts';
 import { storedThemeSchema } from './visual.ts';
 
+const availableDomain = hostnameSchema.refine(
+  validateDomain,
+  'Introduce un dominio completo disponible.',
+);
 const templateSelection = templateReleaseSchema
   .pick({ template_key: true, version: true })
   .strict();
 const modules = z
-  .array(moduleConfigurationSchema)
-  .max(moduleNames.length)
+  .array(
+    z
+      .strictObject({ ...moduleConfigurationSchema.shape, key: z.enum([...moduleNames, 'blog']) })
+      .refine((item) => !item.enabled || item.granted),
+  )
+  .max(moduleNames.length + 1)
   .refine(
     (items) => new Set(items.map((item) => item.key)).size === items.length,
     'Unique modules',
@@ -59,9 +68,28 @@ export const restaurantProvisioningRequest = z.discriminatedUnion('operation', [
       payload: z
         .object({
           slug: provisioningSpec.shape.restaurant.shape.slug,
-          hostname: hostnameSchema.optional(),
+          hostname: availableDomain.optional(),
+          mode: z.enum(['apex', 'subdomain']).optional(),
         })
         .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('domain_configure'),
+      payload: z
+        .object({
+          restaurant_id: z.uuid(),
+          hostname: availableDomain,
+          mode: z.enum(['apex', 'subdomain']),
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.enum(['website_domain_status', 'website_domain_publish']),
+      payload: z.object({ restaurant_id: z.uuid() }).strict(),
     })
     .strict(),
   z
@@ -185,6 +213,7 @@ export const domainCheckSchema = z.object({
     'certificate',
     'activation',
     'redirect',
+    'ready_to_deploy',
     'verified',
     'unavailable',
   ]),
@@ -194,6 +223,7 @@ export const provisioningPreflight = z.object({
   slugTaken: z.boolean(),
   semanticPalette: z.boolean().optional(),
   domainTaken: z.boolean(),
+  records: z.array(dnsRecord).optional(),
 });
 
 export const restaurantProvisioningList = z.array(restaurantProvisioningJob);

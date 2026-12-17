@@ -1749,3 +1749,114 @@ details.editor-group {
   padding: 0.65rem;
   overflow-wrap: anywhere;
 }
+
+.restaurant-wizard {
+  width: 100%;
+  min-width: 0;
+}
+.restaurant-wizard h1 {
+  margin: 0.75rem 0 1.5rem;
+}
+.wizard-progress {
+  display: grid;
+  gap: 0.4rem;
+  border-block-end: 1px solid var(--line);
+  padding-block-end: 0.8rem;
+}
+.wizard-progress progress {
+  display: block;
+  width: 100%;
+  accent-color: var(--ink);
+}
+.wizard-progress ol {
+  display: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wizard-progress li[aria-current] {
+  color: var(--ink);
+  font-weight: 700;
+  border-block-end: 2px solid currentColor;
+}
+.wizard-body {
+  min-width: 0;
+  padding-block: clamp(1rem, 4vw, 2rem);
+}
+.wizard-body h2 {
+  margin-block: 0 0.9rem;
+}
+.wizard-fields,
+.wizard-summary {
+  max-width: 42rem;
+}
+.wizard-fields input,
+.wizard-fields select {
+  width: 100%;
+}
+.wizard-fields > button {
+  justify-self: start;
+}
+.wizard-fields {
+  display: grid;
+  gap: 1rem;
+}
+.wizard-modules {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.wizard-modules li,
+.wizard-summary dl > div {
+  border-block-end: 1px solid var(--line);
+  padding: 0.75rem 0;
+  overflow-wrap: anywhere;
+}
+.wizard-summary dt {
+  font-weight: 700;
+}
+.wizard-summary dd {
+  margin-inline-start: 0;
+}
+.wizard-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  background: var(--paper);
+  border-block-start: 1px solid var(--line);
+  padding: 0.65rem 0 calc(0.65rem + env(safe-area-inset-bottom));
+}
+.wizard-actions > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.wizard-actions button {
+  min-height: 44px;
+  flex: 1;
+}
+.domain-records {
+  padding-inline-start: 1.2rem;
+  overflow-wrap: anywhere;
+}
+.domain-records li {
+  margin-block: 0.45rem;
+}
+@media (min-width: 768px) {
+  .wizard-progress ol {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 0.65rem;
+  }
+  .wizard-progress li {
+    color: var(--muted);
+    padding-block: 0.5rem;
+  }
+  .wizard-actions button {
+    flex: none;
+  }
+  .wizard-actions button:last-child {
+    margin-inline-start: auto;
+  }
+}

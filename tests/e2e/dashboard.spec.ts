@@ -573,6 +573,7 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
     route.fulfill({ json: [{ ...release, version: '0.10.9' }, release] }),
   );
   let startedRequestId = '';
+  let submissions = 0;
   let startedModules: unknown[] = [];
   let resumed = false;
   let domainVerified = false;
@@ -657,7 +658,14 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
       }
       if (request.operation === 'preflight') {
         await route.fulfill({
-          json: { slugTaken: false, domainTaken: false, semanticPalette: true },
+          json: {
+            slugTaken: false,
+            domainTaken: false,
+            semanticPalette: true,
+            records: request.payload.hostname
+              ? [{ type: 'CNAME', name: request.payload.hostname, value: 'eduardocr90.github.io' }]
+              : undefined,
+          },
         });
         return;
       }
@@ -710,7 +718,7 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
           name: 'Burger House',
           slug: 'burger-house',
           client_email: 'burger@example.com',
-          template: { template_key: 'restaurant-editorial', version: '0.12.0' },
+          client_role: 'restaurant_owner',
           visual: { preset: 'lagar', colors: { accent: '#664433' } },
           domain: { hostname: 'www.burger-house.example', mode: 'subdomain' },
         },
@@ -719,15 +727,36 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
         /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
       );
       expect(JSON.stringify(request)).not.toMatch(/token|project_id|repository|organization/i);
+      if (++submissions > 1) expect(request.payload.request_id).toBe(startedRequestId);
       startedRequestId = request.payload.request_id;
       startedModules = request.payload.modules;
-      await route.fulfill({ json: aggregate('awaiting') });
+      expect(request.payload.template).toBeUndefined();
+      expect(startedModules).toEqual([
+        { key: 'content_management', granted: true, enabled: true },
+        { key: 'blog', granted: true, enabled: true },
+      ]);
+      await route.fulfill(
+        submissions === 1
+          ? { status: 503, json: { error: 'No se pudo confirmar la solicitud.' } }
+          : { json: aggregate('awaiting') },
+      );
     },
   );
   await page.clock.install();
+  await page.setViewportSize({ width: 320, height: 820 });
   await page.goto('/administration');
   await page.getByText('Altas de restaurantes', { exact: true }).click();
+  await page.getByRole('link', { name: 'Crear un restaurante' }).click();
   const provisioning = page.getByRole('region', { name: 'Crear un restaurante' });
+  await provisioning.getByLabel('Nombre del restaurante').fill('Burger House');
+  await provisioning.getByLabel('Email del propietario').fill('burger@example.com');
+  await provisioning.getByRole('button', { name: 'Continuar' }).click();
+  await expect(provisioning.getByRole('heading', { name: 'Identidad' })).toBeFocused();
+  await provisioning.getByRole('button', { name: 'Anterior' }).click();
+  await expect(provisioning.getByLabel('Nombre del restaurante')).toHaveValue('Burger House');
+  await provisioning.getByRole('button', { name: 'Continuar' }).click();
+  await provisioning.getByRole('button', { name: 'Continuar' }).click();
+  await expect(provisioning.getByText('Sube el logotipo del restaurante.')).toBeVisible();
   const logoInput = provisioning.getByLabel('Logotipo del restaurante (obligatorio)');
   await logoInput.setInputFiles({
     name: 'renamed.png',
@@ -741,14 +770,15 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   await expect(
     provisioning.getByRole('img', { name: 'Vista previa del logotipo' }),
   ).toHaveAttribute('src', /^blob:/);
-  await provisioning.getByLabel('Nombre').fill('Burger House');
-  await provisioning.getByLabel('Slug interno').fill('burger-house');
-  await provisioning.getByLabel('Email del cliente').fill('burger@example.com');
+  await provisioning.getByRole('button', { name: 'Continuar' }).click();
+  await expect(provisioning.getByRole('heading', { name: 'Diseño', exact: true })).toBeFocused();
+  await provisioning.getByRole('button', { name: 'Continuar' }).click();
+  await expect(provisioning.getByText('Elige un diseño', { exact: false })).toBeVisible();
   const designs = provisioning.getByLabel('Dirección visual');
   await expect(designs.locator('option')).toHaveCount(9);
   await expect(designs.locator('optgroup')).toHaveCount(4);
   await designs.selectOption('lagar');
-  await expect(provisioning.getByText('Diseño seleccionado · Elegant')).toBeVisible();
+  await expect(provisioning.getByText('Elige el diseño que quieres usar.')).toBeVisible();
   await provisioning.getByRole('button', { name: 'Carta', exact: true }).click();
   const preview = provisioning.getByRole('img', { name: 'Carta con el diseño Lagar' });
   await expect(preview).toBeVisible();
@@ -758,17 +788,53 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   await provisioning.getByRole('button', { name: 'Usar este diseño' }).click();
   await expect(provisioning.getByText('Diseño seleccionado · Lagar')).toBeVisible();
   await expect(provisioning.getByLabel('Template versionado')).toHaveCount(0);
-  await provisioning.getByText('Personalización de colores', { exact: true }).click();
+  await provisioning.getByRole('button', { name: 'Continuar' }).click();
   await provisioning.getByLabel('Valor de color: Acento', { exact: true }).fill('#664433');
   await expect(
     provisioning.getByLabel('Valor de color: Fondo general', { exact: true }),
   ).toHaveAttribute('placeholder', '#fbf1db');
+  const palette = provisioning.locator('.palette-editor');
+  const paper = palette.getByLabel('Valor de color: Fondo general', { exact: true });
+  const text = palette.getByLabel('Valor de color: Texto principal', { exact: true });
+  await paper.fill('#ffffff');
+  await text.fill('#aaaaaa');
+  await palette.getByText(/^Contraste ·/).click();
+  await palette.getByRole('button', { name: 'Aplicar sugerencias' }).click();
+  await expect(
+    page.getByRole('dialog', { name: '¿Aplicar sugerencias de contraste?' }),
+  ).toBeVisible();
+  await resolveConfirmation(page, true);
+  await expect(palette.getByRole('button', { name: 'Deshacer sugerencias' })).toBeVisible();
+  await palette.getByRole('button', { name: 'Deshacer sugerencias' }).click();
+  await expect(text).toHaveValue('#aaaaaa');
+  await paper.fill('');
+  await text.fill('');
   await page.screenshot({ path: 'test-results/paleta-alta.png', fullPage: true });
-  await provisioning.getByLabel('Dominio solicitado').fill('www.burger-house.example');
-  await provisioning.getByRole('button', { name: 'Preparar restaurante completo' }).click();
+  await provisioning.getByRole('button', { name: 'Continuar' }).click();
+  await provisioning.getByRole('checkbox', { name: 'Activar Blog' }).check();
+  await expect(provisioning.getByRole('checkbox')).toHaveCount(1);
+  await provisioning.getByRole('button', { name: 'Continuar' }).click();
+  await expect(provisioning.getByLabel('Dirección de la web')).toHaveValue(
+    'burger-house.codecanario.com',
+  );
+  await provisioning.getByLabel('Dirección de la web').fill('gastro.codecanario.com');
+  await provisioning.getByRole('button', { name: 'Continuar' }).click();
+  await expect(
+    provisioning.getByText('Las direcciones reservadas', { exact: false }),
+  ).toBeVisible();
+  await provisioning.getByLabel('Dirección de la web').fill('www.burger-house.example');
+  await provisioning.getByRole('button', { name: 'Continuar' }).click();
+  await expect(provisioning.getByRole('heading', { name: 'Confirmación' })).toBeFocused();
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 820 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      `width ${width}`,
+    ).toBe(true);
+  }
+  await provisioning.getByRole('button', { name: 'Crear restaurante' }).click();
+  await provisioning.getByRole('button', { name: 'Reintentar la misma solicitud' }).click();
   await expect(page.getByText('Acción manual pendiente')).toBeVisible();
-  const provisioningSummary = page.locator('summary').filter({ hasText: 'Altas de restaurantes' });
-  await expect(provisioningSummary).toContainText('Requiere atención');
   await expect(page.getByText('lvtvr3ef')).toBeVisible();
   await expect(page.getByText('Falta asignar el administrador en Sanity')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Abrir proyecto en Sanity Manage' })).toHaveAttribute(
@@ -777,9 +843,10 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   );
   await page.getByRole('button', { name: 'Verificar y continuar' }).click();
   await expect(page.getByText(/Alta completada · intento 2/)).toBeVisible();
-  await expect(provisioningSummary).not.toContainText('Requiere atención');
   await page.getByText('Detalles técnicos', { exact: true }).click();
-  await expect(provisioning.getByText('EduardoCR90/burger-house-restaurant')).toBeVisible();
+  await expect(
+    page.getByText('EduardoCR90/burger-house-restaurant', { exact: false }).first(),
+  ).toBeVisible();
   await expect(page.getByRole('cell', { name: 'eduardocr90.github.io' })).toBeVisible();
   await page
     .getByRole('heading', { name: 'Conectar el dominio personalizado' })
@@ -796,7 +863,6 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
     page.getByRole('heading', { name: 'Conectar el dominio personalizado' }),
   ).toHaveCount(0);
   await page.reload();
-  await page.getByText('Altas de restaurantes', { exact: true }).click();
   await expect(page.getByText('Dominio personalizado confirmado', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Ir a la gestión editorial' })).toBeVisible();
   await page.getByRole('link', { name: 'Abrir web pública' }).scrollIntoViewIfNeeded();
@@ -1259,13 +1325,13 @@ test('Super Admin asigna varios restaurantes en una invitación aislada', async 
   await page.getByLabel('Correo electrónico').fill('client@example.test');
   await page.getByLabel('Restaurante de prueba', { exact: true }).check();
   await page.getByLabel('Segundo restaurante', { exact: true }).check();
-  await page.getByLabel('Rol en Segundo restaurante').selectOption('restaurant_manager');
+  await expect(page.getByLabel('Rol en Segundo restaurante')).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('menu-y-usuarios.png'), fullPage: true });
   await page.getByRole('button', { name: 'Invitar o asignar acceso' }).click();
   await expect(page.getByText('Invitación enviada.')).toBeVisible();
   expect(assignments).toEqual([
     { restaurant_id: restaurantId, role: 'restaurant_owner' },
-    { restaurant_id: b, role: 'restaurant_manager' },
+    { restaurant_id: b, role: 'restaurant_owner' },
   ]);
 });
 
@@ -1828,7 +1894,9 @@ test('Super Admin conserva la consulta de dominio y versión', async ({ page }) 
     }),
   );
   let domainStatus = 'dns_pending';
-  const hostname = 'reservas.example.test';
+  let hostname = 'reservas.example.test';
+  let phase = 'dns';
+  let domainDispatches = 0;
   await page.route(`https://${project}.supabase.co/rest/v1/restaurant_domains*`, (route) => {
     const url = new URL(route.request().url());
     expect(url.searchParams.get('restaurant_id')).toBe('eq.' + restaurantId);
@@ -1842,9 +1910,47 @@ test('Super Admin conserva la consulta de dominio y versión', async ({ page }) 
       },
     });
   });
+  await page.route('**/functions/v1/restaurant-provisioning', async (route) => {
+    const { operation, payload } = route.request().postDataJSON();
+    expect(payload.restaurant_id).toBe(restaurantId);
+    if (operation === 'domain_configure') {
+      hostname = payload.hostname;
+      domainStatus = 'dns_pending';
+      return route.fulfill({
+        json: {
+          hostname,
+          mode: payload.mode,
+          target: 'restaurant-owner.github.io',
+          status: domainStatus,
+          records: [{ type: 'CNAME', name: hostname, value: 'restaurant-owner.github.io' }],
+        },
+      });
+    }
+    if (operation === 'website_domain_publish') {
+      ++domainDispatches;
+      expect(phase).toBe('ready_to_deploy');
+      return route.fulfill({ json: { dispatched: true } });
+    }
+    expect(operation).toBe('website_domain_status');
+    return route.fulfill({ json: { phase, https: phase !== 'dns' } });
+  });
   await page.goto('/administration/settings');
   await expect(page.getByText(`${hostname} · Pendiente de verificación`)).toBeVisible();
   await expect(page.getByRole('link', { name: hostname })).toHaveCount(0);
+  await page.getByLabel('Dirección de la web').fill('www.otra-direccion.example');
+  await page.getByRole('button', { name: 'Guardar dominio' }).click();
+  await expect(
+    page.getByText('www.otra-direccion.example · Pendiente de verificación'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Verificar DNS y HTTPS' }).click();
+  await expect(page.getByText('DNS pendiente.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Publicar dominio' })).toHaveCount(0);
+  phase = 'ready_to_deploy';
+  await page.getByRole('button', { name: 'Verificar DNS y HTTPS' }).click();
+  await page.getByRole('button', { name: 'Publicar dominio' }).click();
+  await resolveConfirmation(page, true);
+  await expect(page.getByText('Despliegue solicitado.', { exact: false })).toBeVisible();
+  expect(domainDispatches).toBe(1);
   domainStatus = 'verified';
   await page.reload();
   await expect(page.getByRole('link', { name: hostname })).toHaveAttribute(

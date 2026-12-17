@@ -264,11 +264,46 @@ export async function verifyProvisioningDomain(requestId: string) {
   );
 }
 
-export async function checkProvisioningConflicts(slug: string, hostname?: string) {
+export async function configureWebsiteDomain(
+  restaurantId: string,
+  hostname: string,
+  mode: 'apex' | 'subdomain',
+) {
+  return domainInstructions.parse(
+    await invoke('restaurant-provisioning', {
+      operation: 'domain_configure',
+      payload: { restaurant_id: restaurantId, hostname, mode },
+    }),
+  );
+}
+
+export async function checkWebsiteDomain(restaurantId: string) {
+  return domainCheckSchema.parse(
+    await invoke('restaurant-provisioning', {
+      operation: 'website_domain_status',
+      payload: { restaurant_id: restaurantId },
+    }),
+  );
+}
+
+export async function publishWebsiteDomain(restaurantId: string) {
+  return z.object({ dispatched: z.literal(true) }).parse(
+    await invoke('restaurant-provisioning', {
+      operation: 'website_domain_publish',
+      payload: { restaurant_id: restaurantId },
+    }),
+  );
+}
+
+export async function checkProvisioningConflicts(
+  slug: string,
+  hostname?: string,
+  mode?: 'apex' | 'subdomain',
+) {
   return provisioningPreflight.parse(
     await invoke('restaurant-provisioning', {
       operation: 'preflight',
-      payload: { slug, hostname },
+      payload: { slug, hostname, mode },
     }),
   );
 }

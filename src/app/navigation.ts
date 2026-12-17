@@ -1,12 +1,13 @@
+import { modules } from '../../shared/access';
 export const editorialRoutes = {
-  dishes: '/content/dish',
-  categories: '/content/category',
+  dishes: modules[0].routes[0],
+  categories: modules[0].routes[1],
   pages: '/content/page',
   story: '/content/story/restaurant-story',
   gallery: '/content/gallery/restaurant-gallery',
   legal: '/content/legal/restaurant-legal',
   settings: '/content/settings/restaurant-settings',
-  blog: '/content/post',
+  blog: modules[1].routes[0],
   languages: '/settings/languages',
 };
 export function routeMatches(path: string, route: string) {

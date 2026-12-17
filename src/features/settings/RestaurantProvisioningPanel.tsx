@@ -1,33 +1,21 @@
-import { LogoPicker } from '../content/LogoPicker';
-import { logoBase64 } from '../content/logo-file';
 import { StatusBanner } from '../../components/StatusBanner';
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
-import { ActionFeedback } from '../../components/ActionFeedback';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Feedback, Loading } from '../../components/Feedback';
 import {
   loadTemplateCatalog,
   loadProvisioningProgress,
   provisionRestaurant,
   verifyProvisioningDomain,
-  checkProvisioningConflicts,
-  type ApiError,
 } from '../../services/platform';
 import {
-  restaurantProvisioningRequest,
   type RestaurantProvisioningJob,
   type ProvisioningProgress,
 } from '../../../shared/restaurant-provisioning';
-import { moduleNames, type TemplateRelease } from '../../../shared/platform-contract';
-import { modules as moduleCatalog } from '../../../shared/access';
-import { presetNames, paletteSchema, type PaletteOverrides } from '../../../shared/visual';
-import {
-  latestStableTemplate,
-  supportsSemanticPalette,
-  supportsExtendedPresets,
-} from '../../../shared/stable-template';
-import { PresetPicker } from '../content/PresetPicker';
-import { PaletteEditor } from '../content/PaletteEditor';
+import type { TemplateRelease } from '../../../shared/platform-contract';
+import { latestStableTemplate } from '../../../shared/stable-template';
+import { RestaurantWizard } from './RestaurantWizard';
+import { AccessDenied } from '../../components/AccessDenied';
 import { useRestaurant } from '../restaurants/RestaurantProvider';
 
 const stageLabels = {
@@ -93,12 +81,14 @@ const domainLabels = {
   certificate: 'Certificado HTTPS pendiente',
   redirect: 'Redirección HTTPS pendiente',
   verified: 'Web publicada y verificada',
+  ready_to_deploy: 'DNS y HTTPS listos para publicar el dominio',
   unavailable: 'No se pudo consultar GitHub Pages. Vuelve a verificar.',
 };
 
 export function RestaurantProvisioningPanel({
   onJobs,
-}: { onJobs?: (jobs: RestaurantProvisioningJob[]) => void } = {}) {
+  create = false,
+}: { onJobs?: (jobs: RestaurantProvisioningJob[]) => void; create?: boolean } = {}) {
   const workspace = useRestaurant();
   const [releases, setReleases] = useState<TemplateRelease[]>([]);
   const [jobs, setJobs] = useState<RestaurantProvisioningJob[]>([]);
@@ -108,10 +98,13 @@ export function RestaurantProvisioningPanel({
   } | null>(null);
   const [checkingDomain, setCheckingDomain] = useState(false);
   const [copyMessage, setCopyMessage] = useState('');
-  const [preflightError, setPreflightError] = useState('');
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const requested = create ? params.get('alta') : null;
+  const wizard = create && !requested;
   const [selected, setSelected] = useState<string | null>(() => {
     try {
-      return localStorage.getItem('platform-selected-provisioning');
+      return requested ?? localStorage.getItem('platform-selected-provisioning');
     } catch {
       return null;
     }
@@ -119,18 +112,7 @@ export function RestaurantProvisioningPanel({
   const [progress, setProgress] = useState<ProvisioningProgress | null>(null);
   const [progressError, setProgressError] = useState(false);
   const [progressRevision, setProgressRevision] = useState(0);
-  const [logo, setLogo] = useState<Blob | null>(null);
-  const [preparingLogo, setPreparingLogo] = useState(false);
-  const [name, setName] = useState('');
-  const [slug, setSlug] = useState('');
-  const [email, setEmail] = useState('');
-  const [role, setRole] = useState<'restaurant_owner' | 'restaurant_manager'>('restaurant_owner');
   const stable = latestStableTemplate(releases);
-  const [colors, setColors] = useState<PaletteOverrides>({});
-  const [preset, setPreset] = useState<(typeof presetNames)[number]>('elegant');
-  const [enabledModules, setEnabledModules] = useState<string[]>(['content_management']);
-  const [domain, setDomain] = useState('');
-  const [domainMode, setDomainMode] = useState<'apex' | 'subdomain'>('subdomain');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -159,7 +141,8 @@ export function RestaurantProvisioningPanel({
   }, []);
 
   useEffect(() => {
-    void Promise.all([loadTemplateCatalog(), refreshList()])
+    if (!workspace.data?.admin) return;
+    void Promise.all([wizard ? loadTemplateCatalog() : [], wizard ? undefined : refreshList()])
       .then(([catalog]) => {
         setReleases(catalog);
       })
@@ -167,7 +150,7 @@ export function RestaurantProvisioningPanel({
         setError(caught instanceof Error ? caught.message : 'No se pudo cargar el aprovisionador'),
       )
       .finally(() => setLoading(false));
-  }, [refreshList]);
+  }, [refreshList, wizard, workspace.data?.admin]);
 
   const run = useCallback(
     async (operation: 'status' | 'retry' | 'verify_sanity_admin', requestId: string) => {
@@ -192,7 +175,7 @@ export function RestaurantProvisioningPanel({
     [workspace],
   );
 
-  const currentId = current?.request_id;
+  const currentId = wizard ? undefined : current?.request_id;
   const needsAutomaticContinuation =
     !!current &&
     (current.status === 'running' || current.status === 'awaiting') &&
@@ -273,215 +256,28 @@ export function RestaurantProvisioningPanel({
     }
   }
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setPreflightError('');
-    try {
-      if (!stable) throw new Error('El catálogo no contiene una versión estable del template.');
-      if (!logo) throw new Error('Sube el logotipo del restaurante.');
-      const palette = paletteSchema.safeParse(
-        supportsSemanticPalette(stable.version) ? colors : {},
-      );
-      if (!palette.success)
-        throw new Error('Completa los colores hexadecimales o vuelve a su valor predeterminado.');
-      const request = restaurantProvisioningRequest.parse({
-        operation: 'start',
-        payload: {
-          request_id: crypto.randomUUID(),
-          name,
-          logo: await logoBase64(logo),
-          slug,
-          client_email: email,
-          client_role: role,
-          // Older dashboard deployments sent this field. The Edge now chooses
-          // from the live catalog and records the result on the first request.
-          template: { template_key: stable.template_key, version: stable.version },
-          visual: { preset, ...(Object.keys(palette.data).length ? { colors: palette.data } : {}) },
-          modules: moduleNames
-            .filter((key) => key !== 'analytics')
-            .map((key) => ({
-              key,
-              granted: enabledModules.includes(key),
-              enabled: enabledModules.includes(key),
-            })),
-          ...(domain ? { domain: { hostname: domain.toLowerCase(), mode: domainMode } } : {}),
-        },
-      });
-      if (request.operation !== 'start') return;
-      const conflicts = await checkProvisioningConflicts(
-        request.payload.slug,
-        request.payload.domain?.hostname,
-      );
-      if (Object.keys(palette.data).length && !conflicts.semanticPalette)
-        throw new Error(
-          'La personalización estará disponible cuando termine la actualización del servidor.',
-        );
-      if (conflicts.slugTaken || conflicts.domainTaken) {
-        setPreflightError(
-          [
-            conflicts.slugTaken ? 'Ese slug ya está reservado por otro restaurante o alta.' : '',
-            conflicts.domainTaken ? 'Ese dominio ya está asociado a otro restaurante o alta.' : '',
-          ]
-            .filter(Boolean)
-            .join(' '),
-        );
-        return;
-      }
-      const result = await provisionRestaurant(request);
-      if (Array.isArray(result)) throw new Error('Respuesta de alta inválida');
-      replaceJob(result);
-    } catch (caught) {
-      const api = caught as ApiError;
-      setPreflightError(api instanceof Error ? api.message : 'No se pudo iniciar el alta');
-    } finally {
-      setBusy(false);
-    }
-  }
-
+  if (!workspace.data?.admin) return <AccessDenied />;
   if (loading) return <Loading />;
+  if (wizard)
+    return stable ? (
+      <RestaurantWizard
+        onCreated={(job) => {
+          replaceJob(job);
+          navigate(`?alta=${job.request_id}`, { replace: true });
+        }}
+      />
+    ) : (
+      <Feedback error={error || 'No se pudo consultar el catálogo de diseños.'} />
+    );
   return (
     <section className="provisioning" aria-labelledby="restaurant-provisioning-title">
       <div className="section-heading">
-        <div>
-          <p className="eyebrow">Alta integral · Solo Super Admin</p>
-          <h2 id="restaurant-provisioning-title">Crear un restaurante</h2>
-        </div>
-        <p>
-          Crea el espacio editorial, una web provisional y el acceso del cliente. Tendrás que
-          asignar el administrador de Sanity. Si eliges dominio propio, te indicaremos los pasos de
-          DNS, GitHub Pages y HTTPS.
-        </p>
+        <h2 id="restaurant-provisioning-title">Seguimiento de altas</h2>
+        <Link className="button primary" to="/administration/restaurants/new">
+          Crear un restaurante
+        </Link>
       </div>
-      <form className="provisioning-form" onSubmit={submit}>
-        <fieldset>
-          <legend>Datos obligatorios del restaurante</legend>
-          <LogoPicker
-            value={logo}
-            onChange={setLogo}
-            onBusy={setPreparingLogo}
-            disabled={busy}
-            required
-          />
-          <label>
-            Nombre
-            <input
-              required
-              maxLength={120}
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </label>
-          <label>
-            Slug interno
-            <input
-              required
-              pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
-              value={slug}
-              onChange={(event) => setSlug(event.target.value)}
-            />
-          </label>
-        </fieldset>
-        <fieldset>
-          <legend>Acceso del cliente</legend>
-          <label>
-            Email del cliente
-            <input
-              required
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-          </label>
-          <label>
-            Permiso editorial
-            <select value={role} onChange={(event) => setRole(event.target.value as typeof role)}>
-              <option value="restaurant_owner">Propietario</option>
-              <option value="restaurant_manager">Manager</option>
-            </select>
-          </label>
-        </fieldset>
-        <fieldset>
-          <legend>Web y diseño</legend>
-          <PresetPicker
-            value={preset}
-            onChange={setPreset}
-            extended={supportsExtendedPresets(stable?.version)}
-          />
-          {stable && supportsSemanticPalette(stable.version) && (
-            <PaletteEditor theme={{ preset }} value={colors} onChange={setColors} />
-          )}
-          <div className="field-group">
-            <span>Módulos</span>
-            {moduleCatalog
-              .filter((module) => module.key !== 'blog')
-              .map((module) => (
-                <label className="check-row" key={module.key}>
-                  <input
-                    type="checkbox"
-                    checked={enabledModules.includes(module.key)}
-                    disabled={module.key === 'content_management'}
-                    onChange={(event) =>
-                      setEnabledModules((items) =>
-                        event.target.checked
-                          ? [...items, module.key]
-                          : items.filter((key) => key !== module.key),
-                      )
-                    }
-                  />
-                  {module.name}
-                </label>
-              ))}
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>Dominio opcional</legend>
-          <label>
-            Dominio solicitado
-            <input
-              value={domain}
-              placeholder="www.ejemplo.com"
-              onChange={(event) => setDomain(event.target.value)}
-            />
-          </label>
-          <label>
-            Tipo de registro
-            <select
-              value={domainMode}
-              disabled={!domain}
-              onChange={(event) => setDomainMode(event.target.value as typeof domainMode)}
-            >
-              <option value="subdomain">Subdominio / www</option>
-              <option value="apex">Dominio raíz</option>
-            </select>
-          </label>
-          <p className="muted">
-            URL prevista:{' '}
-            {domain.trim()
-              ? `https://${domain.trim().toLowerCase()}/`
-              : slug
-                ? `GitHub Pages · /${slug}-restaurant/`
-                : 'GitHub Pages (provisional)'}
-            . Puedes empezar con la provisional.
-          </p>
-        </fieldset>
-        <button className="primary" disabled={busy || preparingLogo || !stable}>
-          Preparar restaurante completo
-        </button>
-        <ActionFeedback
-          activity={busy && !currentId ? 'Comprobando disponibilidad y preparando el alta…' : ''}
-          error={preflightError}
-          message=""
-        />
-      </form>
       <Feedback error={error} />
-      {!stable && !error && (
-        <StatusBanner
-          tone="pending"
-          title="El catálogo no contiene una versión estable del template."
-        />
-      )}
-
       {jobs.length > 0 && (
         <div className="provisioning-tracker">
           <div className="provisioning-jobs" aria-label="Altas recientes">
@@ -758,6 +554,14 @@ export function RestaurantProvisioningPanel({
               {current.dns?.status === 'dns_pending' && (
                 <div className="dns-instructions">
                   <h4>Conectar el dominio personalizado</h4>
+                  {current.restaurant_id && (
+                    <Link
+                      className="button"
+                      to={`/administration/settings?restaurante=${current.restaurant_id}#dominio`}
+                    >
+                      Abrir configuración de dominio
+                    </Link>
+                  )}
                   <ol>
                     <li>
                       Verifica la propiedad del dominio en la cuenta de GitHub con el TXT que GitHub

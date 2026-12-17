@@ -58,6 +58,7 @@ const legalReady = {
   native_analytics_rpc: true,
   analytics_transport_rpc: true,
   website_summary_rpc: true,
+  onboarding_rpc: true,
 };
 const protections = {
   modules_protected: true,

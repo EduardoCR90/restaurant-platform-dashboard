@@ -1,4 +1,6 @@
-import { useId, type CSSProperties } from 'react';
+import { useId, useState, type CSSProperties } from 'react';
+import { suggestPalette } from '../../../shared/palette-suggestions';
+import { useEditorialFeedback } from '../../app/EditorialFeedback';
 import { StatusBanner } from '../../components/StatusBanner';
 import {
   effectivePalette,
@@ -18,12 +20,34 @@ export function PaletteEditor({
   theme,
   value,
   onChange,
+  expanded = false,
 }: {
   theme: Record<string, unknown>;
   value: PaletteOverrides;
   onChange: (value: PaletteOverrides) => void;
+  expanded?: boolean;
 }) {
   const id = useId();
+  const { confirm, toast } = useEditorialFeedback();
+  const [undo, setUndo] = useState<{ previous: PaletteOverrides; applied: PaletteOverrides }>();
+  async function applySuggestions() {
+    const next = suggestPalette(theme, value);
+    const changed = paletteKeys.filter((key) => next[key] !== value[key]);
+    if (!changed.length) {
+      toast('Ajusta uno de los fondos para encontrar una combinación con contraste suficiente.');
+      return;
+    }
+    if (
+      await confirm({
+        title: '¿Aplicar sugerencias de contraste?',
+        description: changed.map((key) => `${paletteFields[key][1]}: ${next[key]}`).join(' · '),
+        action: 'Aplicar sugerencias',
+      })
+    ) {
+      setUndo({ previous: value, applied: next });
+      onChange(next);
+    }
+  }
   const base = resolveVisualTheme({ ...theme, colors: {} });
   const defaults = effectivePalette(base);
   const resolved = resolveVisualTheme({ ...theme, colors: validPalette(value) });
@@ -41,9 +65,8 @@ export function PaletteEditor({
     onChange(changed);
   }
 
-  return (
-    <details className="palette-editor">
-      <summary>Personalización de colores</summary>
+  const controls = (
+    <>
       <p>Deja un campo vacío para heredar su color. Los cambios se aplican al publicar la web.</p>
       <figure
         className="palette-preview"
@@ -104,6 +127,22 @@ export function PaletteEditor({
             ))}
           </ul>
         )}
+        {warnings.length > 0 && invalid.length === 0 && (
+          <button type="button" onClick={() => void applySuggestions()}>
+            Aplicar sugerencias
+          </button>
+        )}
+        {undo && JSON.stringify(undo.applied) === JSON.stringify(value) && (
+          <button
+            type="button"
+            onClick={() => {
+              onChange(undo.previous);
+              setUndo(undefined);
+            }}
+          >
+            Deshacer sugerencias
+          </button>
+        )}
       </details>
       {groups.map((group) => (
         <fieldset className="palette-group" key={group}>
@@ -153,6 +192,14 @@ export function PaletteEditor({
             })}
         </fieldset>
       ))}
+    </>
+  );
+  return expanded ? (
+    <div className="palette-editor">{controls}</div>
+  ) : (
+    <details className="palette-editor">
+      <summary>Personalización de colores</summary>
+      {controls}
     </details>
   );
 }
