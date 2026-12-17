@@ -1,6 +1,15 @@
 [
   {
     "template_key": "restaurant-editorial",
+    "version": "0.14.0",
+    "source_commit": "621615df964deb402ffbc68341245b51bcda41e3",
+    "distribution_hash": "35f3e04ec45f65e91c85afe634432d42c50a0f4e13021070d1a34012fbf050dd",
+    "configuration_contract": 1,
+    "content_contract": "salitre-v1",
+    "visual_contract": 2
+  },
+  {
+    "template_key": "restaurant-editorial",
     "version": "0.13.0",
     "source_commit": "d9134aa71f3452d2782cf6de585e10336f70766b",
     "distribution_hash": "db2f91f8b868114a8b7b1b9c6c8152a501da5d8ff68998093b1fcc2a146d8e01",
