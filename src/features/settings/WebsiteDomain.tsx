@@ -121,6 +121,7 @@ export function WebsiteDomain({
           Dirección de la web
           <input
             value={hostname}
+            disabled={busy}
             aria-describedby="website-domain-type"
             onChange={(e) => setHostname(e.target.value)}
             required

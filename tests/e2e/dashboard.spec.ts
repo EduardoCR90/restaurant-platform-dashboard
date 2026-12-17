@@ -573,6 +573,10 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
     route.fulfill({ json: [{ ...release, version: '0.10.9' }, release] }),
   );
   let startedRequestId = '';
+  let releaseApexPreflight: () => void = () => {};
+  const apexPreflight = new Promise<void>((resolve) => {
+    releaseApexPreflight = resolve;
+  });
   let submissions = 0;
   let startedModules: unknown[] = [];
   let resumed = false;
@@ -660,6 +664,7 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
         const { hostname, mode } = request.payload;
         const apex = ['example.com', 'example.co.uk'].includes(hostname);
         if (hostname) expect(mode).toBe(apex ? 'apex' : 'subdomain');
+        if (hostname === 'example.com') await apexPreflight;
         await route.fulfill({
           json: {
             slugTaken: false,
@@ -845,6 +850,13 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
     await expect(provisioning.getByText(typeLabel, { exact: true })).toBeVisible();
     await expect(provisioning.getByLabel('¿Dónde se abrirá la web?')).toHaveCount(0);
     await provisioning.getByRole('button', { name: 'Continuar' }).click();
+    if (host === ' Example.COM. ') {
+      await expect(address).toBeDisabled();
+      await expect(
+        provisioning.getByRole('button', { name: 'Usar dirección sugerida' }),
+      ).toBeDisabled();
+      releaseApexPreflight();
+    }
     await expect(provisioning.getByRole('heading', { name: 'Confirmación' })).toBeFocused();
     await expect(provisioning.getByText(typeLabel, { exact: true })).toBeVisible();
     await provisioning.getByText('Registros DNS de GitHub Pages', { exact: true }).click();

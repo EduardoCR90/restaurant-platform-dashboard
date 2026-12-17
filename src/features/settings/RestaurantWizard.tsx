@@ -249,6 +249,7 @@ export function RestaurantWizard({
                   required
                   maxLength={253}
                   value={customHost ?? suggestion}
+                  disabled={busy}
                   onChange={(e) => {
                     setCustomHost(e.target.value);
                     setError('');
@@ -259,6 +260,7 @@ export function RestaurantWizard({
               {customHost !== undefined && (
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={() => {
                     setCustomHost(undefined);
                     setError('');
