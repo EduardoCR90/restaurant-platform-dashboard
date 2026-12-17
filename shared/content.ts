@@ -1,3 +1,4 @@
+import { closureSettings, hoursGroup } from './scheduling.ts';
 import { logoUpload } from './restaurant-logo.ts';
 import { legalId, legalRoutes, legalSchema } from './legal.ts';
 import { allergenCodes } from './allergens.ts';
@@ -311,17 +312,9 @@ export const documentSchemas = {
       .url()
       .refine((v) => v.startsWith('https://'))
       .nullish(),
-    hours: z
-      .array(
-        z.object({
-          _key: key.optional(),
-          _type: z.literal('openingHours').optional(),
-          days: text,
-          time: text,
-        }),
-      )
-      .min(1)
-      .max(50),
+    hours: z.array(hoursGroup).max(50),
+    closures: closureSettings.nullish(),
+    categoryOrder: z.array(documentId).max(1000).nullish(),
     logo: image.nullish(),
     theme: theme.nullish(),
   }),
@@ -477,17 +470,7 @@ const draftSchemas = {
     email: z.union([z.literal(''), z.email()]).optional(),
     logo: draftImage,
     socialImage: draftImage,
-    hours: z
-      .array(
-        z.object({
-          _key: key.optional(),
-          _type: z.literal('openingHours').optional(),
-          days: draftText,
-          time: draftText,
-        }),
-      )
-      .max(50)
-      .optional(),
+    hours: z.array(hoursGroup).max(50).optional(),
   }),
   story: documentSchemas.story.partial().extend({
     title: draftText,
@@ -579,7 +562,7 @@ export const contentRequest = z.discriminatedUnion('action', [
   z.object({
     restaurantId: z.uuid(),
     action: z.literal('discard'),
-    scope: z.literal('appearance').optional(),
+    scope: z.enum(['appearance', 'menu-order', 'schedule']).optional(),
     kind: kindSchema,
     id: documentId,
     draftRev: revision,
@@ -607,7 +590,7 @@ export const contentRequest = z.discriminatedUnion('action', [
   z.object({
     restaurantId: z.uuid(),
     action: z.literal('get'),
-    scope: z.literal('appearance').optional(),
+    scope: z.enum(['appearance', 'menu-order', 'schedule']).optional(),
     kind: kindSchema,
     id: documentId,
   }),
@@ -621,7 +604,7 @@ export const contentRequest = z.discriminatedUnion('action', [
   z.object({
     restaurantId: z.uuid(),
     action: z.literal('save'),
-    scope: z.literal('appearance').optional(),
+    scope: z.enum(['appearance', 'menu-order', 'schedule']).optional(),
     visualContractVersion: z.literal(2).optional(),
     paletteContractVersion: z.literal(1).optional(),
     kind: kindSchema,
@@ -633,7 +616,7 @@ export const contentRequest = z.discriminatedUnion('action', [
   z.object({
     restaurantId: z.uuid(),
     action: z.literal('publish'),
-    scope: z.literal('appearance').optional(),
+    scope: z.enum(['appearance', 'menu-order', 'schedule']).optional(),
     operationId: z.uuid().optional(),
     kind: kindSchema,
     id: documentId,
@@ -656,6 +639,9 @@ export const contentRequest = z.discriminatedUnion('action', [
 export type ContentRequest = z.infer<typeof contentRequest>;
 export type Snapshot = {
   appearanceDraft?: boolean;
+  scopedDraft?: boolean;
+  schedulingAvailable?: boolean;
+  scopeCategories?: { id: string; title: string; visible: boolean }[];
   permissions?: {
     contractVersion: 1;
     manageDesign: boolean;
@@ -687,6 +673,11 @@ export type ContentItem = {
 
 export const snapshotSchema = z.object({
   appearanceDraft: z.boolean().optional(),
+  scopedDraft: z.boolean().optional(),
+  schedulingAvailable: z.boolean().optional(),
+  scopeCategories: z
+    .array(z.object({ id: documentId, title: z.string(), visible: z.boolean() }))
+    .optional(),
   permissions: z
     .object({
       contractVersion: z.literal(1),

@@ -1,3 +1,4 @@
+import { useEditorialFeedback } from '../../app/EditorialFeedback';
 import { StatusBanner } from '../../components/StatusBanner';
 import {
   resolveVisualTheme,
@@ -29,6 +30,7 @@ export function ThemeEditor({
   semanticPalette?: boolean;
   provisionedPreset?: (typeof presetNames)[number];
 }) {
+  const { confirm } = useEditorialFeedback();
   const data =
     value && typeof value === 'object' && !Array.isArray(value)
       ? (value as Record<string, unknown>)
@@ -52,13 +54,16 @@ export function ThemeEditor({
     else result[key] = next;
     onChange(Object.keys(result).length ? result : null);
   };
-  function preset(next: string) {
+  async function preset(next: string) {
     if (next === data.preset) return;
     if (
       Object.keys(data).some((k) => managedVisualKeys.includes(k) && k !== 'preset') &&
-      !window.confirm(
-        'Aplicar otro diseño base sustituye los ajustes visuales personalizados. Los contenidos y las imágenes se conservarán. ¿Continuar?',
-      )
+      !(await confirm({
+        title: '¿Aplicar otro diseño base?',
+        description:
+          'Aplicar otro diseño base sustituye los ajustes visuales personalizados. Los contenidos y las imágenes se conservarán. ¿Continuar?',
+        action: 'Aplicar diseño',
+      }))
     )
       return;
     const selected = next

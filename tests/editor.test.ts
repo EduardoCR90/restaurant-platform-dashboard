@@ -64,6 +64,15 @@ function fakeStore() {
       let result: unknown = [];
       if (query.startsWith('*[_id in [$id,$draft]]'))
         result = [...docs.values()].filter((d) => d._id === params.id || d._id === params.draft);
+      else if (query.startsWith('*[_type == "category"') && query.includes('"id":_id'))
+        result = [...docs.values()]
+          .filter(
+            (d) =>
+              d._type === 'category' &&
+              !d._id.startsWith('drafts.') &&
+              !d._id.startsWith('versions.'),
+          )
+          .map((d) => ({ id: d._id, title: d.name, visible: d.visible !== false }));
       else if (params.routes)
         result =
           [...docs.values()].find(
@@ -1624,7 +1633,7 @@ describe('publicación de identidad y marca del restaurante', () => {
     ).rejects.toMatchObject({
       issues: expect.arrayContaining([
         expect.objectContaining({ path: ['phone'] }),
-        expect.objectContaining({ path: ['hours'] }),
+        expect.objectContaining({ path: ['address'] }),
       ]),
     });
   });
@@ -1724,5 +1733,157 @@ describe('publicación de identidad y marca del restaurante', () => {
     expect(f.docs.get('drafts.' + id)?.phone).toBe('pendiente');
     expect(f.docs.get('drafts.' + id)?.theme).toBeUndefined();
     expect(f.docs.get(id)?._rev).toBe('pub');
+  });
+});
+
+describe('scoped restaurant scheduling and category order', () => {
+  const id = 'restaurant-settings';
+  const base = { restaurantId, kind: 'settings', id };
+  const categoryIds = ['starters', 'mains'];
+  const originalHours = [{ _key: 'legacy', days: 'Según temporada', time: 'Consultar al local' }];
+  function settingFixture() {
+    const { store, docs } = fakeStore();
+    docs.set(id, {
+      _id: id,
+      _type: 'settings',
+      _rev: 'pub',
+      name: 'Piloto de pruebas',
+      hours: originalHours,
+    });
+    categoryIds.forEach((key) =>
+      docs.set(key, { _id: key, _type: 'category', _rev: key, name: key }),
+    );
+    docs.set('drafts.not-published', {
+      _id: 'drafts.not-published',
+      _type: 'category',
+      _rev: 'new',
+      name: 'Nueva',
+    });
+    return {
+      store,
+      docs,
+      deps: { authorize: async () => store, supportsSchedules: async () => true },
+    };
+  }
+  it('only publishes the scoped order, rejects foreign IDs and restores the original order', async () => {
+    const { store, docs, deps } = settingFixture();
+    docs.set('drafts.' + id, {
+      ...docs.get(id)!,
+      _id: 'drafts.' + id,
+      _rev: 'other-draft',
+      name: 'Borrador de otro editor',
+    });
+    const request = { ...base, scope: 'menu-order' };
+    const expected = { publishedRev: 'pub', draftRev: 'other-draft' };
+    await expect(
+      executeContent(
+        {
+          ...request,
+          ...expected,
+          action: 'save',
+          document: { categoryOrder: ['mains', 'different-tenant'] },
+        },
+        deps,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(store.mutate).not.toHaveBeenCalled();
+    const draft = (await executeContent(
+      {
+        ...request,
+        ...expected,
+        action: 'save',
+        document: { categoryOrder: ['mains', 'starters'], name: 'not-in-scope' },
+      },
+      deps,
+    )) as { draftRev: string };
+    expect(docs.get(id)?.categoryOrder).toBeUndefined();
+    await expect(
+      executeContent({ ...base, ...expected, draftRev: draft.draftRev, action: 'discard' }, deps),
+    ).rejects.toMatchObject({ status: 409 });
+    await executeContent(
+      { ...request, publishedRev: 'pub', draftRev: draft.draftRev, action: 'publish' },
+      deps,
+    );
+    expect(docs.get(id)).toMatchObject({
+      name: 'Piloto de pruebas',
+      hours: originalHours,
+      categoryOrder: ['mains', 'starters'],
+    });
+    expect(docs.get('drafts.' + id)?.name).toBe('Borrador de otro editor');
+    const revisions = {
+      publishedRev: docs.get(id)!._rev,
+      draftRev: docs.get('drafts.' + id)!._rev,
+    };
+    const restore = (await executeContent(
+      { ...request, ...revisions, action: 'save', document: { categoryOrder: categoryIds } },
+      deps,
+    )) as { draftRev: string };
+    await executeContent(
+      { ...request, ...revisions, draftRev: restore.draftRev, action: 'publish' },
+      deps,
+    );
+    expect(docs.get(id)?.categoryOrder).toEqual(categoryIds);
+  });
+
+  it('prevents older sites and unauthorized members from using the scoped API', async () => {
+    const { store, deps } = settingFixture();
+    const request = { ...base, scope: 'schedule', action: 'get' };
+    await expect(
+      executeContent(request, { ...deps, supportsSchedules: async () => false }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      executeContent(
+        { ...request, restaurantId: '00000000-0000-4000-8000-000000000002' },
+        {
+          ...deps,
+          authorize: async () => {
+            throw new HttpError(403, 'Sin permiso');
+          },
+        },
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(store.mutate).not.toHaveBeenCalled();
+  });
+
+  it('does not alter legacy hours on closure publish, translates custom copy and discards scheduled drafts independently', async () => {
+    const { docs, deps } = settingFixture();
+    const request = { ...base, scope: 'schedule' };
+    const closures = {
+      timeZone: 'Atlantic/Canary',
+      dates: ['2027-01-01', '2027-01-01'],
+      message: 'Cierre de prueba',
+    };
+    const preparePublication = vi.fn(async () => ({ translations: [] }));
+    const saved = (await executeContent(
+      { ...request, action: 'save', publishedRev: 'pub', draftRev: null, document: { closures } },
+      deps,
+    )) as { draftRev: string };
+    expect(docs.get(id)?.closures).toBeUndefined();
+    await executeContent(
+      { ...request, action: 'publish', publishedRev: 'pub', draftRev: saved.draftRev },
+      { ...deps, preparePublication },
+    );
+    expect(docs.get(id)).toMatchObject({
+      hours: originalHours,
+      closures: { ...closures, dates: ['2027-01-01'] },
+    });
+    expect(preparePublication.mock.calls).toHaveLength(1);
+    const pubRev = docs.get(id)!._rev;
+    const updated = (await executeContent(
+      {
+        ...request,
+        action: 'save',
+        publishedRev: pubRev,
+        draftRev: null,
+        document: { closures: { ...closures, dates: [] } },
+      },
+      deps,
+    )) as { draftRev: string };
+    await executeContent(
+      { ...request, action: 'discard', publishedRev: pubRev, draftRev: updated.draftRev },
+      deps,
+    );
+    expect(docs.has('drafts.' + id)).toBe(false);
+    expect(docs.get(id)?.closures).toMatchObject({ dates: ['2027-01-01'] });
   });
 });

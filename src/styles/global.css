@@ -1549,3 +1549,203 @@ details.editor-group {
 .list-filters > div > label {
   margin-bottom: 0.5rem;
 }
+
+.editorial-confirm {
+  width: min(30rem, calc(100vw - 2rem));
+  padding: clamp(1rem, 5vw, 2rem);
+  border: 1px solid #d5dad6;
+  background: #fff;
+  color: #17231d;
+}
+.editorial-confirm::backdrop {
+  background: rgb(15 24 20 / 57%);
+}
+.editorial-confirm h2 {
+  margin-top: 0;
+}
+.editorial-confirm-actions,
+.editorial-scope-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-block-start: 1rem;
+}
+.editorial-confirm-actions {
+  justify-content: flex-end;
+}
+.editorial-confirm-actions button {
+  min-height: 44px;
+}
+.editorial-confirm-actions button:not(.primary) {
+  background: #f2f4f2;
+  color: #17231d;
+}
+.editorial-confirm-actions .primary {
+  background: #17231d;
+  color: #fff;
+}
+.editorial-toast {
+  position: fixed;
+  z-index: 20;
+  inset-inline-end: 1rem;
+  inset-block-end: 1rem;
+  max-width: min(30rem, calc(100vw - 2rem));
+  color: #fff;
+  background: #203d2d;
+}
+.editorial-toast:not(:empty) {
+  padding: 0.8rem 1rem;
+}
+.scoped-editor {
+  max-width: 52rem;
+}
+.scoped-fields {
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+.schedule-link {
+  padding: 1rem;
+  margin-block: 1rem;
+  scroll-margin-top: 5rem;
+}
+.schedule-link h2 {
+  margin-top: 0;
+}
+.category-list-heading {
+  flex-wrap: wrap;
+}
+.category-sort {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+.category-sort li {
+  display: flex;
+  gap: clamp(0.25rem, 1.5vw, 0.75rem);
+  align-items: center;
+  border-block-end: 1px solid #d5dad6;
+  min-height: 3.25rem;
+  padding: 0.25rem;
+}
+.category-sort button {
+  padding: 0.35rem;
+  min-width: 44px;
+  min-height: 44px;
+}
+.category-sort button[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}
+.category-position {
+  font-variant-numeric: tabular-nums;
+  min-width: 1.4rem;
+}
+.category-title {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.category-title small {
+  display: block;
+  opacity: 0.75;
+}
+.category-grip {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .category-grip {
+    display: inline-flex;
+    cursor: grab;
+    padding: 0.5rem;
+  }
+  .category-grip:active {
+    cursor: grabbing;
+  }
+}
+.schedule-groups {
+  display: grid;
+  gap: 0.75rem;
+  margin-block: 0.75rem;
+}
+.schedule-group {
+  display: grid;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+.schedule-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.2rem;
+  max-width: 25rem;
+}
+.schedule-week button,
+.schedule-calendar button {
+  min-height: 44px;
+  padding: 0.2rem;
+}
+.schedule-week [aria-pressed='true'],
+.schedule-calendar [aria-pressed='true'] {
+  background: #17231d;
+  color: #fff;
+  border-color: #17231d;
+}
+.schedule-period {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem 0.65rem;
+  max-width: 25rem;
+}
+.schedule-period input {
+  width: 100%;
+  min-width: 0;
+}
+.schedule-period > :nth-child(n + 3) {
+  grid-column: 1 / -1;
+}
+.schedule-group > button {
+  justify-self: start;
+}
+.schedule-calendar {
+  max-width: 25rem;
+  margin-block: 0.75rem;
+}
+.schedule-calendar-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+  text-align: center;
+}
+.schedule-calendar-heading button {
+  min-width: 44px;
+}
+.schedule-calendar-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.15rem;
+  text-align: center;
+  align-items: center;
+}
+.schedule-calendar-days span {
+  padding-block: 0.4rem;
+}
+.schedule-dates {
+  padding: 0;
+  list-style: none;
+}
+.schedule-dates li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+.schedule-notice-preview > :last-child {
+  background: #a31722;
+  color: #fff;
+  padding: 0.65rem;
+  overflow-wrap: anywhere;
+}

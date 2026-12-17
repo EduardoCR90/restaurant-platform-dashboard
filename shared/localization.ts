@@ -95,7 +95,12 @@ function walk(
 ): unknown {
   if (typeof value === 'string') {
     const allowed =
-      textKeys.has(field) && !(kind === 'settings' && path.length === 1 && field === 'name');
+      (textKeys.has(field) ||
+        (kind === 'settings' &&
+          path.length === 2 &&
+          path[0] === 'closures' &&
+          field === 'message')) &&
+      !(kind === 'settings' && path.length === 1 && field === 'name');
     return allowed && value.trim() ? visit(JSON.stringify(path), value) : value;
   }
   if (Array.isArray(value))
@@ -114,7 +119,9 @@ function walk(
   return Object.fromEntries(
     Object.entries(doc).map(([key, child]) => [
       key,
-      ignored.has(key) || key.startsWith('_')
+      ignored.has(key) ||
+      key.startsWith('_') ||
+      (kind === 'settings' && path[0] === 'hours' && key === 'days' && Array.isArray(doc.weekdays))
         ? child
         : walk(child, visit, kind, [...path, key], key),
     ]),

@@ -222,6 +222,12 @@ async function mockedWorkspace(
   });
   return { published: () => publishedDocument };
 }
+async function resolveConfirmation(page: Page, accepted: boolean) {
+  const modal = page.locator('.editorial-confirm');
+  await modal.getByRole('button', { name: 'Cancelar', exact: true }).waitFor();
+  await modal.locator(accepted ? 'button.primary' : 'button:not(.primary)').click();
+}
+
 test('rutas privadas y recuperación en móvil, sin llamadas de escritura remotas', async ({
   page,
 }) => {
@@ -299,8 +305,8 @@ test('selección autorizada, edición, guardado y publicación (API de ensayo)',
   await expect(page.getByRole('status')).toHaveText(
     'Borrador guardado. Estos cambios todavía no son públicos.',
   );
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Publicar cambios ↗' }).click();
+  await resolveConfirmation(page, true);
   await expect(page.getByRole('status')).toContainText('Publicación guardada');
   await page.getByLabel('Restaurante', { exact: true }).selectOption(b);
   await expect(
@@ -321,17 +327,17 @@ test('editor descarta borrador, retira y recupera sin borrar contenido publicado
   await title.fill('Texto provisional');
   await page.getByRole('button', { name: 'Guardar borrador' }).click();
   await expect(page.locator('.badge')).toHaveText('Cambios pendientes de publicar');
-  page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: 'Descartar cambios' }).click();
+  await resolveConfirmation(page, true);
   await expect(title).toHaveValue('Experiencias');
   await expect(page.locator('.badge')).toHaveText('Publicado');
-  page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: 'Retirar de publicación' }).click();
+  await resolveConfirmation(page, true);
   await expect(page.locator('.badge')).toHaveText('Retirado de publicación');
   await page.reload();
   await expect(page.locator('.badge')).toHaveText('Retirado de publicación');
-  page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: 'Volver a publicar' }).click();
+  await resolveConfirmation(page, true);
   await expect(page.locator('.badge')).toHaveText('Publicado');
   await expect(title).toHaveValue('Experiencias');
 });
@@ -349,8 +355,8 @@ test('documento nunca publicado permite descartar únicamente su borrador', asyn
   await page.getByRole('button', { name: 'Guardar borrador' }).click();
   await expect(page).toHaveURL(/new-generated$/);
   await expect(page.locator('.badge')).toHaveText('Borrador');
-  page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: 'Descartar cambios' }).click();
+  await resolveConfirmation(page, true);
   await expect(page).toHaveURL(/\/content\/page$/);
   await expect(page.getByText('Aún no hay páginas.', { exact: true })).toBeVisible();
 });
@@ -362,12 +368,12 @@ test('avisa al navegar y cambiar restaurante; cancelar conserva campos, guardar 
   await page.goto('/content/page/page1');
   const title = page.getByRole('textbox', { name: /^Título\s*\*$/ });
   await title.fill('Cambios locales protegidos');
-  page.once('dialog', (d) => d.dismiss());
   await page.getByRole('link', { name: 'Vista general', exact: true }).first().click();
+  await resolveConfirmation(page, false);
   await expect(page).toHaveURL(/page1$/);
   await expect(title).toHaveValue('Cambios locales protegidos');
-  page.once('dialog', (d) => d.dismiss());
   await page.getByLabel('Restaurante', { exact: true }).selectOption(b);
+  await resolveConfirmation(page, false);
   await expect(page.getByLabel('Restaurante', { exact: true })).toHaveValue(restaurantId);
   await expect(title).toHaveValue('Cambios locales protegidos');
   expect(
@@ -386,14 +392,9 @@ test('avisa al navegar y cambiar restaurante; cancelar conserva campos, guardar 
       return event.defaultPrevented;
     }),
   ).toBe(false);
-  let dialogs = 0;
-  page.on('dialog', async (d) => {
-    dialogs++;
-    await d.dismiss();
-  });
   await page.getByLabel('Restaurante', { exact: true }).selectOption(b);
   await expect(page).toHaveURL(/\/$/);
-  expect(dialogs).toBe(0);
+  await expect(page.locator('.editorial-confirm')).toBeHidden();
   await page.goto('/content/page');
   await expect(
     page.getByRole('heading', { name: 'Este espacio no está disponible.' }),
@@ -456,8 +457,8 @@ test('preset personalizado se guarda como borrador y se publica sin cambiar perm
     page.getByText('Borrador guardado. Estos cambios todavía no son públicos.'),
   ).toBeVisible();
   expect(saved).toBe(true);
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Publicar cambios ↗' }).click();
+  await resolveConfirmation(page, true);
   await expect(
     page.getByText(
       'Publicación guardada. Puedes seguir la actualización de la web en esta página.',
@@ -487,11 +488,11 @@ test('composición permite reordenar y ocultar sin borrar los bloques (API de en
   await page.reload();
   await page.getByText('Bloques y composición de la página', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Mostrar bloque 2', exact: true })).toBeVisible();
-  page.once('dialog', (dialog) => dialog.dismiss());
   await page.getByRole('button', { name: 'Quitar bloque 1', exact: true }).click();
+  await resolveConfirmation(page, false);
   await expect(page.locator('.block-panel')).toHaveCount(2);
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Quitar bloque 1', exact: true }).click();
+  await resolveConfirmation(page, true);
   await expect(page.locator('.block-panel')).toHaveCount(1);
 });
 
@@ -896,8 +897,8 @@ test('un cliente crea, edita y publica la primera historia desde un dataset vac�
   await page.getByRole('textbox', { name: 'Historia *', exact: true }).fill('Texto editado');
   await page.getByRole('button', { name: 'Guardar borrador' }).click();
   await expect(page.getByRole('button', { name: 'Publicar cambios' })).toBeEnabled();
-  page.once('dialog', (dialog) => void dialog.accept());
   await page.getByRole('button', { name: 'Publicar cambios' }).click();
+  await resolveConfirmation(page, true);
   await expect(page.getByText('Publicación guardada.', { exact: false })).toBeVisible();
   expect(menuRequests).toEqual([]);
   expect(actions[0]).toBe('get');
@@ -1033,8 +1034,8 @@ test('el propietario configura y publica sus propios datos legales con el módul
   await page.getByRole('button', { name: 'Guardar borrador', exact: true }).click();
   await expect.poll(() => saved?.ownerName).toBe('Titular de ensayo');
   expect(saved).toMatchObject({ taxId: 'IDENTIFICADOR DE ENSAYO', reviewed: true });
-  page.on('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: /^Publicar cambios/ }).click();
+  await resolveConfirmation(page, true);
   await expect.poll(() => published).toBe(true);
 });
 
@@ -1103,14 +1104,14 @@ test('propietario añade, configura y publica bloques en una página nueva', asy
   await page.getByRole('button', { name: 'Añadir Separador' }).click();
   await page.getByRole('button', { name: 'Subir bloque 2' }).click();
   await expect(block.first().locator('summary')).toContainText('Separador');
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Quitar bloque 1', exact: true }).click();
+  await resolveConfirmation(page, true);
   await expect(block).toHaveCount(1);
   await page.getByRole('button', { name: 'Guardar borrador' }).click();
   await expect(page).toHaveURL(/new-generated$/);
   expect(fixture.published().blocks).toHaveLength(0);
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: /^Publicar cambios/ }).click();
+  await resolveConfirmation(page, true);
   await expect
     .poll(() => fixture.published().blocks)
     .toMatchObject([{ _type: 'hero', variant: 'split', title: 'Hero de ensayo' }]);
@@ -1131,37 +1132,37 @@ test('la composición original requiere confirmación y puede restaurarse desde 
   await expect(page.getByText('Composición original', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Añadir componente', exact: true }).click();
   const add = page.getByRole('button', { name: 'Añadir Separador' });
-  page.once('dialog', async (dialog) => {
-    expect(dialog.message()).toContain('El contenido original se conservará');
-    await dialog.dismiss();
-  });
   await add.click();
+  await expect(page.locator('.editorial-confirm')).toContainText(
+    'El contenido original se conservará',
+  );
+  await resolveConfirmation(page, false);
   await expect(page.locator('.block-editor .block-panel')).toHaveCount(0);
-  page.once('dialog', (dialog) => dialog.accept());
   await add.click();
+  await resolveConfirmation(page, true);
   await expect(page.getByText('Composición personalizada', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Guardar borrador' }).click();
   await expect(
     page.getByText('Borrador guardado. Estos cambios todavía no son públicos.'),
   ).toBeVisible();
   expect(fixture.published().blocks).toEqual([]);
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: /^Publicar cambios/ }).click();
+  await resolveConfirmation(page, true);
   await expect.poll(() => fixture.published().blocks).toHaveLength(1);
   await page.reload();
   await page.getByText('Bloques y composición de la página', { exact: true }).click();
   await expect(page.getByText('Composición personalizada', { exact: true })).toBeVisible();
-  page.once('dialog', async (dialog) => {
-    expect(dialog.message()).toContain('se recuperará la composición original');
-    await dialog.accept();
-  });
   await page.getByRole('button', { name: 'Quitar bloque 1' }).click();
+  await expect(page.locator('.editorial-confirm')).toContainText(
+    'se recuperará la composición original',
+  );
+  await resolveConfirmation(page, true);
   await page.getByRole('button', { name: 'Guardar borrador' }).click();
   await expect(
     page.getByText('Borrador guardado. Estos cambios todavía no son públicos.'),
   ).toBeVisible();
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: /^Publicar cambios/ }).click();
+  await resolveConfirmation(page, true);
   await expect.poll(() => fixture.published().blocks).toEqual([]);
   expect(fixture.published().composition).toEqual({
     hero: { caption: 'Texto original de ensayo' },
@@ -1791,8 +1792,8 @@ test('Super Admin guarda, publica y restablece una personalización del restaura
     page.getByText('Borrador guardado. Estos cambios todavía no son públicos.'),
   ).toBeVisible();
   expect(published.theme.colors).toEqual({});
-  page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Publicar cambios ↗' }).click();
+  await resolveConfirmation(page, true);
   await expect.poll(() => published.theme.colors).toEqual({ background: '#112233' });
   await page.getByRole('button', { name: 'Restablecer toda la paleta' }).click();
   await expect(background).toHaveValue('');
@@ -2087,15 +2088,15 @@ test('Páginas públicas retira y restaura la ruta opcional con confirmación y 
   await expect(panel.getByRole('button', { name: /Ocultar.*Inicio|Ocultar.*Carta/ })).toHaveCount(
     0,
   );
-  page.once('dialog', (dialog) => dialog.dismiss());
   await panel.getByRole('button', { name: 'Ocultar Historia y chef' }).click();
+  await resolveConfirmation(page, false);
   expect(mutations).toEqual([]);
-  page.once('dialog', (dialog) => dialog.accept());
   await panel.getByRole('button', { name: 'Ocultar Historia y chef' }).click();
+  await resolveConfirmation(page, true);
   await expect(panel.getByText('Configurada para ocultarse')).toBeVisible();
   await expect(panel.getByText('Web actualizada')).toBeVisible();
-  page.once('dialog', (dialog) => dialog.accept());
   await panel.getByRole('button', { name: 'Mostrar Historia y chef' }).click();
+  await resolveConfirmation(page, true);
   await expect(panel.getByText('Configurada para mostrarse')).toBeVisible();
   await expect(panel.getByText('Web actualizada')).toBeVisible();
   expect(mutations).toEqual([false, true]);
@@ -2226,4 +2227,155 @@ test('un módulo obsoleto ofrece recarga voluntaria sin recargar la pestaña', a
   await expect(page.getByText('Esta sección necesita actualizarse')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Recargar página' })).toBeVisible();
   expect(navigations).toBe(1);
+});
+
+test('orden global y horarios se editan, publican y restauran sin desbordamiento en móvil', async ({
+  page,
+}) => {
+  await mockedWorkspace(page);
+  const a = 'category-a';
+  const b = 'category-b';
+  const rows = [
+    { id: a, title: 'Entrantes', visible: true },
+    { id: b, title: 'Principales', visible: true },
+  ];
+  const initialHours = [{ _key: 'legacy', days: 'Lunes a viernes', time: '09:00-11:00' }];
+  let order = [a, b];
+  let draftOrder: string[] | undefined;
+  let schedule: Record<string, unknown> = { hours: initialHours };
+  let draftSchedule: Record<string, unknown> | undefined;
+  let publishCount = 0;
+  let draft = 0;
+  await page.route(`https://${project}.supabase.co/functions/v1/content`, async (route) => {
+    const input = route.request().postDataJSON();
+    if (input.kind === 'category' && !input.scope) {
+      await route.fulfill({
+        json:
+          input.action === 'list'
+            ? rows.map((row) => ({ ...row, draft: false, published: true }))
+            : {
+                id: input.id,
+                kind: 'category',
+                publishedRev: 'c',
+                draftRev: null,
+                schedulingAvailable: true,
+                document: { name: rows.find((row) => row.id === input.id)?.title, order: 1 },
+              },
+      });
+      return;
+    }
+    const sorting = input.scope === 'menu-order';
+    if (input.action === 'save') {
+      ++draft;
+      if (sorting) draftOrder = input.document.categoryOrder;
+      else draftSchedule = { ...schedule, ...input.document };
+    }
+    if (input.action === 'publish') {
+      ++publishCount;
+      if (sorting) {
+        order = draftOrder!;
+        draftOrder = undefined;
+      } else {
+        schedule = draftSchedule!;
+        draftSchedule = undefined;
+      }
+    }
+    if (input.action === 'discard') {
+      if (sorting) draftOrder = undefined;
+      else draftSchedule = undefined;
+    }
+    const scopedDraft = sorting ? Boolean(draftOrder) : Boolean(draftSchedule);
+    const snapshot = {
+      id: 'restaurant-settings',
+      kind: 'settings',
+      publishedRev: `p-${publishCount}`,
+      draftRev: scopedDraft ? `d-${draft}` : null,
+      scopedDraft,
+      schedulingAvailable: true,
+      scopeCategories: sorting ? rows : undefined,
+      document: sorting ? { categoryOrder: draftOrder ?? order } : (draftSchedule ?? schedule),
+      publicationId: input.operationId,
+    };
+    await route.fulfill({
+      json:
+        input.action === 'discard'
+          ? { discarded: true, id: snapshot.id, kind: snapshot.kind, snapshot }
+          : snapshot,
+    });
+  });
+
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto('/content/category');
+  await expect(page.getByRole('link', { name: 'Ordenar categorías' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true,
+  );
+  await page.goto('/content/category/category-a');
+  await page.getByRole('link', { name: 'Ordenar categorías' }).click();
+  await page.getByRole('button', { name: 'Bajar Entrantes' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.category-title').first()).toHaveText('Principales');
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  await expect(page.getByRole('button', { name: 'Publicar', exact: true })).toBeEnabled();
+  expect(order).toEqual([a, b]);
+  await page.reload();
+  const publish = page.getByRole('button', { name: 'Publicar', exact: true });
+  await publish.click();
+  const modal = page.getByRole('dialog', { name: '¿Publicar el borrador?' });
+  await expect(modal.getByRole('button', { name: 'Cancelar' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  await expect(publish).toBeFocused();
+  expect(publishCount).toBe(0);
+  await publish.click();
+  await modal.getByRole('button', { name: 'Publicar', exact: true }).click();
+  await expect.poll(() => order).toEqual([b, a]);
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await page.locator('.category-grip').last().dragTo(page.locator('.category-sort li').first());
+  await expect(page.locator('.category-title').first()).toHaveText('Entrantes');
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  await publish.click();
+  await resolveConfirmation(page, true);
+  await expect.poll(() => order).toEqual([a, b]);
+
+  await page.goto('/content/settings/schedule');
+  await expect(page.getByRole('button', { name: 'Convertir al editor visual' })).toBeVisible();
+  await page.getByRole('button', { name: 'Convertir al editor visual' }).click();
+  await page.getByRole('button', { name: 'Añadir grupo de días' }).click();
+  const second = page.getByRole('group', { name: 'Grupo 2', exact: true });
+  await expect(second.getByLabel('Apertura', { exact: false })).toHaveCount(0);
+  await second.getByRole('button', { name: 'Sábado' }).click();
+  await second.getByLabel('Apertura', { exact: false }).fill('22:00');
+  await second.getByLabel('Cierre', { exact: false }).fill('02:00');
+  await expect(second.getByText('Cierra al día siguiente.')).toBeVisible();
+  await page.getByRole('button', { name: 'Mes siguiente' }).click();
+  await page.locator('.schedule-calendar-days button').nth(1).click();
+  await page.locator('.schedule-calendar-days button').nth(3).click();
+  await expect(page.getByText('2 fechas seleccionadas.')).toBeVisible();
+  await page.getByRole('textbox', { name: 'Mensaje del aviso' }).fill('Cerrado por descanso');
+  await expect(page.locator('.schedule-notice-preview')).toContainText('Cerrado por descanso');
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      `width ${width}`,
+    ).toBe(true);
+  }
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  await publish.click();
+  await resolveConfirmation(page, true);
+  await expect
+    .poll(() => schedule)
+    .toMatchObject({
+      closures: { message: 'Cerrado por descanso' },
+      hours: [{ weekdays: [1, 2, 3, 4, 5] }, { weekdays: [6] }],
+    });
+  await page.getByRole('textbox', { name: 'Mensaje del aviso' }).fill('Cambio que voy a descartar');
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  await page.getByRole('button', { name: 'Descartar borrador' }).click();
+  await resolveConfirmation(page, true);
+  await expect(page.getByRole('textbox', { name: 'Mensaje del aviso' })).toHaveValue(
+    'Cerrado por descanso',
+  );
+  expect(publishCount).toBe(3);
 });
