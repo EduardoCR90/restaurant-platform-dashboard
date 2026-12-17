@@ -142,7 +142,7 @@ export function ContentList() {
   return (
     <ContentGate blog={loadedKind === 'post'}>
       <p className="eyebrow">Edición y publicación</p>
-      <div className="page-heading">
+      <div className={categoryOrdering ? 'page-heading category-list-heading' : 'page-heading'}>
         <h1>{kindLabels[kind.data]}</h1>
         {categoryOrdering && (
           <Link className="button" to="/content/category/order">

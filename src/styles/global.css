@@ -1613,6 +1613,9 @@ details.editor-group {
 .schedule-link h2 {
   margin-top: 0;
 }
+.category-list-heading {
+  flex-wrap: wrap;
+}
 .category-sort {
   list-style: none;
   padding: 0;

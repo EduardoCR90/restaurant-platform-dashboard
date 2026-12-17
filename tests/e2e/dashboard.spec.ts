@@ -2305,6 +2305,11 @@ test('orden global y horarios se editan, publican y restauran sin desbordamiento
   });
 
   await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto('/content/category');
+  await expect(page.getByRole('link', { name: 'Ordenar categorías' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true,
+  );
   await page.goto('/content/category/category-a');
   await page.getByRole('link', { name: 'Ordenar categorías' }).click();
   await page.getByRole('button', { name: 'Bajar Entrantes' }).focus();
