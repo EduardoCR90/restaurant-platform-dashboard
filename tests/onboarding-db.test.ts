@@ -88,6 +88,52 @@ test('migrates editorial access within the tenant, reserves domains and retains 
     await db.exec(`select set_config('request.jwt.claim.sub','${staff}',false);`);
     expect((await db.query('select id from public.restaurants')).rows).toEqual([]);
     await db.exec('reset role');
+    await db.exec(`
+      insert into public.template_releases values('restaurant-editorial','0.13.0','${'a'.repeat(40)}','${'b'.repeat(64)}',1,'salitre-v1',2);
+      insert into public.restaurant_integrations(id,restaurant_id,provider,external_project_id,external_dataset)
+        values('${id(7)}','${b}','sanity','exampleb','production');
+    `);
+    const job = {
+      request_id: id(8),
+      request_hash: 'c'.repeat(64),
+      name: 'Nueva web',
+      slug: 'nueva-web',
+      client_email: 'client@example.test',
+      client_role: 'restaurant_owner',
+      template_key: 'restaurant-editorial',
+      template_version: '0.13.0',
+      visual: {},
+      modules: [
+        { key: 'content_management', granted: true, enabled: true },
+        { key: 'blog', granted: true, enabled: true },
+      ],
+      custom_domain: 'mine.codecanario.com',
+      domain_mode: 'subdomain',
+      sanity_request_id: id(9),
+      astro_request_id: id(10),
+    };
+    const claim = (payload: typeof job) =>
+      db.query<{ result: { execute: boolean } }>(
+        "select public.admin_claim_restaurant_provisioning($1,'start',$2) as result",
+        [admin, payload],
+      );
+    await expect(claim(job)).rejects.toThrow('Domain already registered');
+    job.custom_domain = 'nueva-web.codecanario.com';
+    expect((await claim(job)).rows[0].result.execute).toBe(true);
+    expect((await claim(job)).rows[0].result.execute).toBe(false);
+    // Simulate the terminal transition with a fixture to verify the trigger independently of providers.
+    await db.query(
+      "update public.restaurant_provisioning_jobs set status='succeeded', stage='completed', restaurant_id=$1,integration_id=$2 where request_id=$3",
+      [b, id(7), job.request_id],
+    );
+    expect(
+      (
+        await db.query(
+          "select restaurant_id,enabled from public.restaurant_modules where module_key='blog'",
+        )
+      ).rows,
+    ).toEqual([{ restaurant_id: b, enabled: true }]);
+
     await expect(
       db.query(
         "update public.restaurant_memberships set role='restaurant_manager' where user_id=$1",

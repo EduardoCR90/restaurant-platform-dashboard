@@ -793,6 +793,22 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   await expect(
     provisioning.getByLabel('Valor de color: Fondo general', { exact: true }),
   ).toHaveAttribute('placeholder', '#fbf1db');
+  const palette = provisioning.locator('.palette-editor');
+  const paper = palette.getByLabel('Valor de color: Fondo general', { exact: true });
+  const text = palette.getByLabel('Valor de color: Texto principal', { exact: true });
+  await paper.fill('#ffffff');
+  await text.fill('#aaaaaa');
+  await palette.getByText(/^Contraste ·/).click();
+  await palette.getByRole('button', { name: 'Aplicar sugerencias' }).click();
+  await expect(
+    page.getByRole('dialog', { name: '¿Aplicar sugerencias de contraste?' }),
+  ).toBeVisible();
+  await resolveConfirmation(page, true);
+  await expect(palette.getByRole('button', { name: 'Deshacer sugerencias' })).toBeVisible();
+  await palette.getByRole('button', { name: 'Deshacer sugerencias' }).click();
+  await expect(text).toHaveValue('#aaaaaa');
+  await paper.fill('');
+  await text.fill('');
   await page.screenshot({ path: 'test-results/paleta-alta.png', fullPage: true });
   await provisioning.getByRole('button', { name: 'Continuar' }).click();
   await provisioning.getByRole('checkbox', { name: 'Activar Blog' }).check();
