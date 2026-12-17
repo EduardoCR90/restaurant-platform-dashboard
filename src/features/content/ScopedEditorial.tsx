@@ -158,7 +158,12 @@ export function ScopedEditorial({ restaurantId, scope }: { restaurantId: string;
           if (conflict) throw new Error(conflict);
           document.hours = parsed.data;
         }
-        if (closuresChanged) document.closures = closureSettings.parse(closures);
+        if (closuresChanged) {
+          const parsed = closureSettings.safeParse(closures);
+          if (!parsed.success)
+            throw new Error(parsed.error.issues[0]?.message || 'Revisa los cierres especiales.');
+          document.closures = parsed.data;
+        }
         const result = await contentApi.document({ ...base, ...revisions, action, document });
         if (!current.current) return;
         accept(result);
