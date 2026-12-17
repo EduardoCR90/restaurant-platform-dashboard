@@ -1,4 +1,10 @@
-import { validateDomain } from './pages-domain.ts';
+import {
+  matchesWebsiteDomainMode,
+  normalizeWebsiteDomain,
+  pagesDnsRecords,
+  validateDomain,
+  websiteDomainMode,
+} from './pages-domain.ts';
 import { logoUpload } from './restaurant-logo.ts';
 import { z } from 'zod';
 import { astroProvisioningJob } from './astro-provisioning.ts';
@@ -12,10 +18,12 @@ import {
 import { sanityProvisioningJob } from './sanity-provisioning.ts';
 import { storedThemeSchema } from './visual.ts';
 
-const availableDomain = hostnameSchema.refine(
-  validateDomain,
-  'Introduce un dominio completo disponible.',
-);
+const availableDomain = z
+  .string()
+  .transform(normalizeWebsiteDomain)
+  .pipe(hostnameSchema)
+  .refine(validateDomain, 'Introduce un dominio completo disponible.');
+const domainModeConflict = 'El tipo de DNS debe coincidir con la dirección de la web.';
 const templateSelection = templateReleaseSchema
   .pick({ template_key: true, version: true })
   .strict();
@@ -71,7 +79,12 @@ export const restaurantProvisioningRequest = z.discriminatedUnion('operation', [
           hostname: availableDomain.optional(),
           mode: z.enum(['apex', 'subdomain']).optional(),
         })
-        .strict(),
+        .strict()
+        .refine(
+          ({ hostname, mode }) =>
+            hostname ? matchesWebsiteDomainMode(hostname, mode) : mode === undefined,
+          domainModeConflict,
+        ),
     })
     .strict(),
   z
@@ -83,7 +96,11 @@ export const restaurantProvisioningRequest = z.discriminatedUnion('operation', [
           hostname: availableDomain,
           mode: z.enum(['apex', 'subdomain']),
         })
-        .strict(),
+        .strict()
+        .refine(
+          ({ hostname, mode }) => matchesWebsiteDomainMode(hostname, mode),
+          domainModeConflict,
+        ),
     })
     .strict(),
   z
@@ -142,7 +159,12 @@ export const domainInstructions = z
     status: z.enum(['dns_pending', 'verified']),
     records: z.array(dnsRecord).min(1).max(8),
   })
-  .strict();
+  .strict()
+  .transform((domain) => {
+    const mode = websiteDomainMode(domain.hostname);
+    if (domain.status !== 'dns_pending' || !mode || mode === domain.mode) return domain;
+    return { ...domain, mode, records: pagesDnsRecords(domain.hostname, domain.target) };
+  });
 
 export const restaurantProvisioningJob = z
   .object({

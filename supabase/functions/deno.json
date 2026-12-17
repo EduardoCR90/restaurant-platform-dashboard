@@ -1,5 +1,6 @@
 {
   "imports": {
+    "tldts": "npm:tldts@7.4.19",
     "zod": "npm:zod@4.6.7",
     "@supabase/supabase-js": "npm:@supabase/supabase-js@2.118.0"
   },

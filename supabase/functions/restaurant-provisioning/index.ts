@@ -1,5 +1,9 @@
 import { verifiedDns } from '../_shared/pages-dns.ts';
-import { pagesDnsRecords, validateDomain, platformDomain } from '../../../shared/pages-domain.ts';
+import {
+  pagesDnsRecords,
+  validateDomain,
+  matchesWebsiteDomainMode,
+} from '../../../shared/pages-domain.ts';
 import { modules as moduleCatalog } from '../../../shared/access.ts';
 import { provisionRestaurantLogo } from '../../../shared/provisioning-logo.ts';
 import { validateRestaurantLogo } from '../../../shared/restaurant-logo.ts';
@@ -229,7 +233,7 @@ Deno.serve(
     }
 
     if (input.operation === 'preflight') {
-      const { slug, hostname, mode } = input.payload;
+      const { slug, hostname } = input.payload;
       const results = await Promise.all([
         admin.from('restaurants').select('id').eq('slug', slug).limit(1),
         admin.from('restaurant_provisioning_jobs').select('request_id').eq('slug', slug).limit(1),
@@ -266,12 +270,9 @@ Deno.serve(
         semanticPalette: true,
         slugTaken: results.slice(0, 2).some((result) => !!result?.data?.length),
         domainTaken: results.slice(2).some((result) => !!result?.data?.length),
-        records:
-          hostname && target ? pagesDnsRecords(hostname, mode ?? 'subdomain', target) : undefined,
+        records: hostname && target ? pagesDnsRecords(hostname, target) : undefined,
       };
     }
-    const normalizedDomainMode = (host: string, mode: 'apex' | 'subdomain') =>
-      host.endsWith('.' + platformDomain) ? 'subdomain' : mode;
     if (input.operation === 'domain_configure') {
       const { restaurant_id, hostname, mode } = input.payload;
       const { data: deployment, error: lookupError } = await admin
@@ -284,14 +285,13 @@ Deno.serve(
       if (!deployment)
         throw new HttpError(409, 'Solo puedes configurar el dominio de una web ya desplegada.');
       const target = deployment.repository.split('/')[0].toLowerCase() + '.github.io';
-      const domainMode = normalizedDomainMode(hostname, mode);
       const { data, error } = await admin.rpc('admin_prepare_website_domain', {
         actor: user.id,
         restaurant: restaurant_id,
         host: hostname,
-        kind: domainMode,
+        kind: mode,
         dns_target: target,
-        dns_records: pagesDnsRecords(hostname, domainMode, target),
+        dns_records: pagesDnsRecords(hostname, target),
       });
       if (error || !data)
         throw new HttpError(
@@ -421,8 +421,7 @@ Deno.serve(
         (input.payload.client_role !== 'restaurant_owner' ||
           (input.payload.domain &&
             (!validateDomain(input.payload.domain.hostname) ||
-              input.payload.domain.mode !==
-                normalizedDomainMode(input.payload.domain.hostname, input.payload.domain.mode))))
+              !matchesWebsiteDomainMode(input.payload.domain.hostname, input.payload.domain.mode))))
       )
         throw new HttpError(422, 'Revisa el propietario y el dominio del restaurante.');
       const allowedModules = moduleCatalog.map(({ key, included }) => {

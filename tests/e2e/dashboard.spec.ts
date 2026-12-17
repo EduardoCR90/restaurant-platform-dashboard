@@ -573,6 +573,10 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
     route.fulfill({ json: [{ ...release, version: '0.10.9' }, release] }),
   );
   let startedRequestId = '';
+  let releaseApexPreflight: () => void = () => {};
+  const apexPreflight = new Promise<void>((resolve) => {
+    releaseApexPreflight = resolve;
+  });
   let submissions = 0;
   let startedModules: unknown[] = [];
   let resumed = false;
@@ -657,13 +661,22 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
         return;
       }
       if (request.operation === 'preflight') {
+        const { hostname, mode } = request.payload;
+        const apex = ['example.com', 'example.co.uk'].includes(hostname);
+        if (hostname) expect(mode).toBe(apex ? 'apex' : 'subdomain');
+        if (hostname === 'example.com') await apexPreflight;
         await route.fulfill({
           json: {
             slugTaken: false,
             domainTaken: false,
             semanticPalette: true,
-            records: request.payload.hostname
-              ? [{ type: 'CNAME', name: request.payload.hostname, value: 'eduardocr90.github.io' }]
+            records: hostname
+              ? apex
+                ? [
+                    { type: 'A', name: hostname, value: '185.199.108.153' },
+                    { type: 'AAAA', name: hostname, value: '2606:50c0:8000::153' },
+                  ]
+                : [{ type: 'CNAME', name: hostname, value: 'eduardocr90.github.io' }]
               : undefined,
           },
         });
@@ -822,9 +835,45 @@ test('Super Admin prepara el alta integral sin credenciales ni IDs externos en e
   await expect(
     provisioning.getByText('Las direcciones reservadas', { exact: false }),
   ).toBeVisible();
-  await provisioning.getByLabel('Dirección de la web').fill('www.burger-house.example');
-  await provisioning.getByRole('button', { name: 'Continuar' }).click();
-  await expect(provisioning.getByRole('heading', { name: 'Confirmación' })).toBeFocused();
+  const address = provisioning.getByLabel('Dirección de la web');
+  const records = provisioning.getByRole('list', { name: 'Registros DNS' });
+  for (const [host, apex] of [
+    [' Example.COM. ', true],
+    ['example.co.uk', true],
+    ['www.example.com', false],
+    ['menu.example.com', false],
+    ['burger-house.codecanario.com', false],
+    ['www.burger-house.example', false],
+  ] as const) {
+    await address.fill(host);
+    const typeLabel = apex ? 'Dominio raíz · registros A y AAAA' : 'Subdominio · registro CNAME';
+    await expect(provisioning.getByText(typeLabel, { exact: true })).toBeVisible();
+    await expect(provisioning.getByLabel('¿Dónde se abrirá la web?')).toHaveCount(0);
+    await provisioning.getByRole('button', { name: 'Continuar' }).click();
+    if (host === ' Example.COM. ') {
+      await expect(address).toBeDisabled();
+      await expect(
+        provisioning.getByRole('button', { name: 'Usar dirección sugerida' }),
+      ).toBeDisabled();
+      releaseApexPreflight();
+    }
+    await expect(provisioning.getByRole('heading', { name: 'Confirmación' })).toBeFocused();
+    await expect(provisioning.getByText(typeLabel, { exact: true })).toBeVisible();
+    await provisioning.getByText('Registros DNS de GitHub Pages', { exact: true }).click();
+    if (apex) {
+      await expect(records).toContainText('185.199.108.153');
+      await expect(records).toContainText('2606:50c0:8000::153');
+      await expect(records).not.toContainText('CNAME');
+    } else {
+      await expect(records).toContainText('CNAME');
+      await expect(records).toContainText('eduardocr90.github.io');
+      await expect(records).not.toContainText('185.199.108.153');
+    }
+    if (host !== 'www.burger-house.example') {
+      await provisioning.getByRole('button', { name: 'Anterior' }).click();
+      await expect(address).toHaveValue(host);
+    }
+  }
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 820 });
     expect(
@@ -1915,6 +1964,8 @@ test('Super Admin conserva la consulta de dominio y versión', async ({ page }) 
     expect(payload.restaurant_id).toBe(restaurantId);
     if (operation === 'domain_configure') {
       hostname = payload.hostname;
+      const apex = hostname === 'example.com';
+      expect(payload.mode).toBe(apex ? 'apex' : 'subdomain');
       domainStatus = 'dns_pending';
       return route.fulfill({
         json: {
@@ -1922,7 +1973,12 @@ test('Super Admin conserva la consulta de dominio y versión', async ({ page }) 
           mode: payload.mode,
           target: 'restaurant-owner.github.io',
           status: domainStatus,
-          records: [{ type: 'CNAME', name: hostname, value: 'restaurant-owner.github.io' }],
+          records: apex
+            ? [
+                { type: 'A', name: hostname, value: '185.199.108.153' },
+                { type: 'AAAA', name: hostname, value: '2606:50c0:8000::153' },
+              ]
+            : [{ type: 'CNAME', name: hostname, value: 'restaurant-owner.github.io' }],
         },
       });
     }
@@ -1937,11 +1993,20 @@ test('Super Admin conserva la consulta de dominio y versión', async ({ page }) 
   await page.goto('/administration/settings');
   await expect(page.getByText(`${hostname} · Pendiente de verificación`)).toBeVisible();
   await expect(page.getByRole('link', { name: hostname })).toHaveCount(0);
+  await page.getByLabel('Dirección de la web').fill('example.com');
+  await expect(page.getByText('Dominio raíz · registros A y AAAA', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Guardar dominio' }).click();
+  const records = page.getByRole('list', { name: 'Registros DNS' });
+  await expect(records).toContainText('185.199.108.153');
+  await expect(records).toContainText('2606:50c0:8000::153');
+  await expect(records).not.toContainText('CNAME');
   await page.getByLabel('Dirección de la web').fill('www.otra-direccion.example');
   await page.getByRole('button', { name: 'Guardar dominio' }).click();
   await expect(
     page.getByText('www.otra-direccion.example · Pendiente de verificación'),
   ).toBeVisible();
+  await expect(records).toContainText('CNAME');
+  await expect(records).not.toContainText('185.199.108.153');
   await page.getByRole('button', { name: 'Verificar DNS y HTTPS' }).click();
   await expect(page.getByText('DNS pendiente.', { exact: false })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Publicar dominio' })).toHaveCount(0);

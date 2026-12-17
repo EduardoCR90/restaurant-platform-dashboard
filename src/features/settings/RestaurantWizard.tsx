@@ -1,7 +1,13 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { modules } from '../../../shared/access';
-import { platformDomain, suggestedSlug, validateDomain } from '../../../shared/pages-domain';
+import {
+  normalizeWebsiteDomain,
+  platformDomain,
+  suggestedSlug,
+  validateDomain,
+  websiteDomainMode,
+} from '../../../shared/pages-domain';
 import {
   restaurantProvisioningRequest,
   type DomainInstructions,
@@ -21,7 +27,7 @@ import { PaletteEditor } from '../content/PaletteEditor';
 import { PresetPicker } from '../content/PresetPicker';
 import { Feedback } from '../../components/Feedback';
 import { checkProvisioningConflicts, provisionRestaurant } from '../../services/platform';
-import { DnsRecords } from './WebsiteDomain';
+import { DnsRecords, DomainRecordType } from './WebsiteDomain';
 
 const steps = [
   'Restaurante',
@@ -50,7 +56,6 @@ export function RestaurantWizard({
   const [colors, setColors] = useState<PaletteOverrides>({});
   const [blog, setBlog] = useState(false);
   const [customHost, setCustomHost] = useState<string>();
-  const [mode, setMode] = useState<'apex' | 'subdomain'>('subdomain');
   const [records, setRecords] = useState<RecordList>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -58,7 +63,8 @@ export function RestaurantWizard({
   const [submission, setSubmission] = useState<StartRequest>();
   const slug = suggestedSlug(name);
   const suggestion = slug ? `${slug}.${platformDomain}` : '';
-  const domain = (customHost ?? suggestion).trim().toLowerCase();
+  const domain = normalizeWebsiteDomain(customHost ?? suggestion);
+  const mode = websiteDomainMode(domain);
   useLayoutEffect(() => {
     title.current?.focus();
   }, [step]);
@@ -71,6 +77,10 @@ export function RestaurantWizard({
   async function advance(event: FormEvent) {
     event.preventDefault();
     if (active.current || preparingLogo) return;
+    if (step >= 5 && (!mode || !validateDomain(domain)))
+      return setError(
+        'Introduce un dominio completo. Las direcciones reservadas de la plataforma no están disponibles.',
+      );
     if (step === 1 && !logo) return setError('Sube el logotipo del restaurante.');
     if (step === 2 && !preset) return setError('Elige un diseño y pulsa «Usar este diseño».');
     if (step === 3 && !paletteSchema.safeParse(colors).success)
@@ -87,11 +97,7 @@ export function RestaurantWizard({
         if (!slug) throw new Error('Introduce un nombre con letras o números.');
         if ((await checkProvisioningConflicts(slug)).slugTaken)
           throw new Error('Ya hay un restaurante o un alta con esta dirección. Revisa el nombre.');
-      } else if (step === 5 || !submission) {
-        if (!validateDomain(domain))
-          throw new Error(
-            'Introduce un dominio completo. Las direcciones reservadas de la plataforma no están disponibles.',
-          );
+      } else if (mode && (step === 5 || !submission)) {
         const availability = await checkProvisioningConflicts(slug, domain, mode);
         if (availability.slugTaken || availability.domainTaken)
           throw new Error('El nombre o el dominio ya están asociados a otro restaurante o alta.');
@@ -101,7 +107,7 @@ export function RestaurantWizard({
       }
       if (step < 6) {
         setStep(step + 1);
-      } else {
+      } else if (mode) {
         const input =
           submission ??
           restaurantProvisioningRequest.parse({
@@ -243,42 +249,27 @@ export function RestaurantWizard({
                   required
                   maxLength={253}
                   value={customHost ?? suggestion}
+                  disabled={busy}
                   onChange={(e) => {
-                    const value = e.target.value;
-                    setCustomHost(value);
-                    if (
-                      value
-                        .trim()
-                        .toLowerCase()
-                        .endsWith('.' + platformDomain)
-                    )
-                      setMode('subdomain');
+                    setCustomHost(e.target.value);
+                    setError('');
                   }}
+                  aria-describedby="wizard-domain-type"
                 />
               </label>
               {customHost !== undefined && (
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={() => {
                     setCustomHost(undefined);
-                    setMode('subdomain');
+                    setError('');
                   }}
                 >
                   Usar dirección sugerida
                 </button>
               )}
-              {!domain.endsWith('.' + platformDomain) && (
-                <label>
-                  ¿Dónde se abrirá la web?
-                  <select
-                    value={mode}
-                    onChange={(e) => setMode(e.target.value === 'apex' ? 'apex' : 'subdomain')}
-                  >
-                    <option value="subdomain">En una dirección como www.ejemplo.com</option>
-                    <option value="apex">En el dominio principal, como ejemplo.com</option>
-                  </select>
-                </label>
-              )}
+              <DomainRecordType id="wizard-domain-type" mode={mode} />
               <p>
                 El alta puede completarse con el DNS pendiente. La dirección definitiva se confirma
                 después de comprobar el DNS, el despliegue y HTTPS.
@@ -316,7 +307,10 @@ export function RestaurantWizard({
                 </div>
                 <div>
                   <dt>Dirección prevista</dt>
-                  <dd>{domain} · DNS pendiente</dd>
+                  <dd>
+                    {domain} · DNS pendiente
+                    <DomainRecordType mode={mode} />
+                  </dd>
                 </div>
               </dl>
               <details>

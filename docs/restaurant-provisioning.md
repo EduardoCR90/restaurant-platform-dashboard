@@ -83,7 +83,7 @@ La dirección sugerida es `<nombre>.codecanario.com`. El resumen muestra los reg
 
 1. Puedes completar el alta con la dirección provisional y el DNS pendiente. Ve a **Configuración del restaurante → Dominio y DNS** para reanudarla o registrar posteriormente otra dirección.
 2. En la cuenta de GitHub, verifica la propiedad con el TXT que GitHub indique. Registra el dominio exacto en **Settings → Pages** del repositorio del restaurante.
-3. En el proveedor de DNS, añade las entradas que muestra la plataforma. Los subdominios usan un CNAME hacia la cuenta real de GitHub. Para un dominio raíz se muestran las direcciones A y AAAA de Pages. La plataforma no cambia registros en el registrador.
+3. En el proveedor de DNS, añade las entradas que muestra la plataforma. La plataforma identifica el tipo en el alta y en la configuración posterior. Un subdominio usa un CNAME hacia la cuenta real de GitHub. Un dominio raíz muestra las direcciones A y AAAA de Pages, incluidos los dominios con sufijos de varios niveles como `.co.uk`. La plataforma no cambia registros en el registrador.
 4. Activa **Enforce HTTPS** cuando GitHub emita el certificado. Pulsa **Verificar DNS y HTTPS** y después **Publicar dominio**. La dirección que usa el dashboard solo cambia tras un despliegue confirmado con la nueva URL.
 5. Comprueba en la web desplegada Inicio y Carta en cada idioma, canonical, sitemap si está habilitado, hreflang, Open Graph, enlaces internos y la URL del QR. La URL provisional de GitHub Pages puede redirigir según la configuración de Pages. Para conservar un dominio personalizado anterior, comprueba con el proveedor que permite una redirección HTTPS antes de quitar sus registros. El dashboard no garantiza redirecciones entre dominios personalizados.
 

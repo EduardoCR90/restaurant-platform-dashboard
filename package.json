@@ -25,6 +25,7 @@
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.13.0",
+    "tldts": "7.4.19",
     "zod": "^4.3.0"
   },
   "devDependencies": {

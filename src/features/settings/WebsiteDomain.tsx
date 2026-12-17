@@ -6,8 +6,30 @@ import {
 } from '../../services/platform';
 import { useEditorialFeedback } from '../../app/EditorialFeedback';
 import { Feedback } from '../../components/Feedback';
-import { platformDomain, validateDomain } from '../../../shared/pages-domain';
+import {
+  normalizeWebsiteDomain,
+  validateDomain,
+  websiteDomainMode,
+} from '../../../shared/pages-domain';
 import type { DomainInstructions } from '../../../shared/restaurant-provisioning';
+
+export function DomainRecordType({
+  mode,
+  id,
+}: {
+  mode: ReturnType<typeof websiteDomainMode>;
+  id?: string;
+}) {
+  return (
+    <p id={id} role="status">
+      {mode === 'apex'
+        ? 'Dominio raíz · registros A y AAAA'
+        : mode === 'subdomain'
+          ? 'Subdominio · registro CNAME'
+          : 'Introduce una dirección completa para identificar los registros DNS.'}
+    </p>
+  );
+}
 
 export function DnsRecords({ records }: { records: DomainInstructions['records'] }) {
   return (
@@ -42,7 +64,8 @@ export function WebsiteDomain({
   const { confirm } = useEditorialFeedback();
   const [domain, setDomain] = useState(initialDomain);
   const [hostname, setHostname] = useState(initialDomain?.hostname ?? '');
-  const [mode, setMode] = useState<'apex' | 'subdomain'>(initialDomain?.mode ?? 'subdomain');
+  const host = normalizeWebsiteDomain(hostname);
+  const mode = websiteDomainMode(host);
   const [phase, setPhase] = useState<keyof typeof phaseLabels>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -66,15 +89,9 @@ export function WebsiteDomain({
     setMessage('');
     try {
       if (operation === 'save') {
-        const host = hostname.trim().toLowerCase();
-        if (!validateDomain(host)) throw new Error('Introduce un dominio completo disponible.');
-        setDomain(
-          await configureWebsiteDomain(
-            restaurantId,
-            host,
-            host.endsWith('.' + platformDomain) ? 'subdomain' : mode,
-          ),
-        );
+        if (!mode || !validateDomain(host))
+          throw new Error('Introduce un dominio completo disponible.');
+        setDomain(await configureWebsiteDomain(restaurantId, host, mode));
         setPhase(undefined);
         setDispatched(false);
       } else if (operation === 'check') {
@@ -104,6 +121,8 @@ export function WebsiteDomain({
           Dirección de la web
           <input
             value={hostname}
+            disabled={busy}
+            aria-describedby="website-domain-type"
             onChange={(e) => setHostname(e.target.value)}
             required
             maxLength={253}
@@ -111,21 +130,7 @@ export function WebsiteDomain({
             autoCapitalize="none"
           />
         </label>
-        {!hostname
-          .trim()
-          .toLowerCase()
-          .endsWith('.' + platformDomain) && (
-          <label>
-            ¿Dónde se abrirá la web?
-            <select
-              value={mode}
-              onChange={(e) => setMode(e.target.value === 'apex' ? 'apex' : 'subdomain')}
-            >
-              <option value="subdomain">En una dirección como www.ejemplo.com</option>
-              <option value="apex">En el dominio principal, como ejemplo.com</option>
-            </select>
-          </label>
-        )}
+        <DomainRecordType id="website-domain-type" mode={mode} />
         <button type="submit" disabled={busy || !hostname.trim()}>
           Guardar dominio
         </button>

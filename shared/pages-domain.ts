@@ -1,3 +1,4 @@
+import { getDomain } from 'tldts';
 import { hostnameSchema } from './platform-contract.ts';
 
 export const platformDomain = 'codecanario.com';
@@ -39,16 +40,33 @@ export function reservedWebsiteDomain(hostname: string) {
   return !managedSlug.test(label) || reserved.has(label);
 }
 
+export function normalizeWebsiteDomain(value: string) {
+  return value.trim().toLowerCase().replace(/\.$/, '');
+}
+
+export function websiteDomainMode(hostname: string) {
+  if (!hostnameSchema.safeParse(hostname).success) return null;
+  const root = getDomain(hostname);
+  return root ? (root === hostname ? 'apex' : 'subdomain') : null;
+}
+
+export function matchesWebsiteDomainMode(hostname: string, mode?: 'apex' | 'subdomain') {
+  const expected = websiteDomainMode(hostname);
+  return expected !== null && (mode === undefined || mode === expected);
+}
+
 export function validateDomain(hostname: string) {
   return (
-    hostnameSchema.safeParse(hostname).success &&
+    websiteDomainMode(hostname) !== null &&
     !reservedWebsiteDomain(hostname) &&
     hostname !== 'github.io' &&
     !hostname.endsWith('.github.io')
   );
 }
 
-export function pagesDnsRecords(hostname: string, mode: 'apex' | 'subdomain', target: string) {
+export function pagesDnsRecords(hostname: string, target: string) {
+  const mode = websiteDomainMode(hostname);
+  if (!mode) throw new Error('Introduce un dominio completo disponible.');
   if (mode === 'subdomain') return [{ type: 'CNAME' as const, name: hostname, value: target }];
   return [
     ...[108, 109, 110, 111].map((n) => ({
