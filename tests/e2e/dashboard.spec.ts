@@ -1431,12 +1431,10 @@ test('el wizard del Blog formatea solo la selección y conserva el borrador al r
   expect(
     workspace.published().body?.[0].children.find((span) => span.text === ' de ensayo')?.marks,
   ).toEqual([]);
-  await test
-    .info()
-    .attach('publicacion-portable-text', {
-      body: JSON.stringify(workspace.published()),
-      contentType: 'application/json',
-    });
+  await test.info().attach('publicacion-portable-text', {
+    body: JSON.stringify(workspace.published()),
+    contentType: 'application/json',
+  });
   for (const width of [320, 390, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
