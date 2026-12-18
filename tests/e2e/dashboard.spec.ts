@@ -1389,6 +1389,22 @@ test('el wizard del Blog formatea solo la selección y conserva el borrador al r
   page,
 }) => {
   const workspace = await mockedWorkspace(page, false, true, true);
+  await page.route('**/rest/v1/restaurant_integrations?*', (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: b,
+          restaurant_id: restaurantId,
+          provider: 'sanity',
+          external_project_id: 'blogfixture',
+          external_dataset: 'production',
+        },
+      ],
+    }),
+  );
+  await page.route('https://cdn.sanity.io/images/blogfixture/**', (route) =>
+    route.fulfill({ path: 'tests/fixtures/restaurant-logo.png', contentType: 'image/png' }),
+  );
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/content/post');
   await page.getByText('Experiencias', { exact: true }).click();
@@ -1421,6 +1437,20 @@ test('el wizard del Blog formatea solo la selección y conserva el borrador al r
   await expect(
     page.getByRole('article', { name: 'Vista previa de la entrada' }).locator('u'),
   ).toHaveText('Texto');
+  const review = page.getByRole('article', { name: 'Vista previa de la entrada' });
+  await expect(review.getByRole('img', { name: 'Mesa preparada' })).toBeVisible();
+  await review.locator('img').evaluate((image: HTMLImageElement) => image.decode());
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true,
+    );
+    if (width !== 320)
+      await page.screenshot({
+        path: test.info().outputPath(`blog-revision-${width}.png`),
+        fullPage: true,
+      });
+  }
   await page.getByRole('button', { name: /Publicar cambios/ }).click();
   await resolveConfirmation(page, true);
   await expect
@@ -1435,17 +1465,6 @@ test('el wizard del Blog formatea solo la selección y conserva el borrador al r
     body: JSON.stringify(workspace.published()),
     contentType: 'application/json',
   });
-  for (const width of [320, 390, 1440]) {
-    await page.setViewportSize({ width, height: 844 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
-      true,
-    );
-    if (width !== 320)
-      await page.screenshot({
-        path: test.info().outputPath(`blog-revision-${width}.png`),
-        fullPage: true,
-      });
-  }
 });
 
 test('el Blog guarda borradores incompletos y valida cada paso sin exigir SEO opcional', async ({

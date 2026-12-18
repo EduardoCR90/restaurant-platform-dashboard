@@ -845,10 +845,12 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
           {!scope && !!snapshot?.publishedRev && !!snapshot.draftRev && !snapshot.withdrawn && (
             <p>Publica o descarta el borrador pendiente antes de retirar el contenido.</p>
           )}
-          <p className="muted">
-            Guardar un borrador no cambia tu web. Después de publicar, consulta «Actualización de la
-            web».
-          </p>
+          {kind !== 'post' && (
+            <p className="muted">
+              Guardar un borrador no cambia tu web. Después de publicar, consulta «Actualización de
+              la web».
+            </p>
+          )}
           {(!error || Object.keys(document).length > 0) && (
             <EditorialIssues.Provider value={issues}>
               <form

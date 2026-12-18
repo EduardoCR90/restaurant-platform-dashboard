@@ -118,6 +118,7 @@
   gap: 0.5rem;
 }
 .blog-save-bar {
+  position: static;
   padding-bottom: max(0.7rem, env(safe-area-inset-bottom));
 }
 @media (max-width: 700px) {
