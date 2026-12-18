@@ -19,7 +19,10 @@ import {
   verifyProvisionedSource,
   type AstroProvisioningStore,
 } from '../_shared/astro-provisioning-service.ts';
-import { logAstroRepositoryValidation } from '../_shared/astro-provisioning-diagnostics.ts';
+import {
+  logAstroProvisioningFailure,
+  logAstroRepositoryValidation,
+} from '../_shared/astro-provisioning-diagnostics.ts';
 import {
   astroCallbackDiagnostic,
   logAstroCallbackFailure,
@@ -246,6 +249,8 @@ Deno.serve(
         github,
         store: provisioningStore(admin, user.id, claim.job.request_id, claim.leaseToken!),
         endpoints: reportEndpoints,
+        observeFailure: (observation) =>
+          logAstroProvisioningFailure(claim.job.request_id, observation),
         observeRepositoryValidation: (observation) =>
           logAstroRepositoryValidation({
             event: 'astro-provisioning.repository-validation',

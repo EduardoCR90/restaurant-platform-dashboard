@@ -48,6 +48,20 @@ export type AstroRepositoryValidationObservation = Readonly<{
   provenance: 'matched' | 'generation_response' | 'missing' | 'mismatched';
 }>;
 
+export type AstroProvisioningFailureObservation = Readonly<{
+  phase:
+    | 'specification'
+    | 'repository_identity'
+    | 'repository_source'
+    | 'checkpoint'
+    | 'bootstrap'
+    | 'pages';
+  code: AstroProvisioningErrorCode;
+  providerStatus?: number;
+  retryable: boolean;
+  manualReview: boolean;
+}>;
+
 function validateTemplate(repository: GithubRepository, github: GithubManagement) {
   if (
     repository.id !== github.templateRepositoryId ||
@@ -131,8 +145,7 @@ async function ensureRepository(
     }
   }
   validateTarget(repository, job, github, source, observe);
-  await github.pinSource(repository.fullName, approved);
-  return repository;
+  return { repository, approved };
 }
 
 export async function runAstroProvisioning(
@@ -142,6 +155,7 @@ export async function runAstroProvisioning(
     store: AstroProvisioningStore;
     endpoints: { publication: string; provisioning: string };
     observeRepositoryValidation?: (observation: AstroRepositoryValidationObservation) => void;
+    observeFailure?: (observation: AstroProvisioningFailureObservation) => void;
   },
 ): Promise<AstroProvisioningJob> {
   if (!claim.execute) return claim.job;
@@ -151,16 +165,21 @@ export async function runAstroProvisioning(
     provisioningBackoff(write, (error) =>
       error instanceof AstroProvisioningDatabaseError && error.retryable ? 0 : null,
     );
+  let phase: AstroProvisioningFailureObservation['phase'] = 'specification';
   try {
     const specification = await encodedSpecification(instanceSpec(job, dependencies.endpoints));
     if (job.specification_hash && job.specification_hash !== specification.hash)
       throw new GithubManagementError('template_mismatch', false, true);
     if (job.stage === 'queued') {
-      const repository = await ensureRepository(
+      phase = 'repository_identity';
+      const { repository, approved } = await ensureRepository(
         job,
         dependencies.github,
         dependencies.observeRepositoryValidation,
       );
+      phase = 'repository_source';
+      await dependencies.github.pinSource(repository.fullName, approved);
+      phase = 'checkpoint';
       job = await persist(() =>
         dependencies.store.checkpoint('repository_created', {
           repositoryId: repository.id,
@@ -169,6 +188,7 @@ export async function runAstroProvisioning(
       );
     }
     if (job.stage === 'repository_created' || job.stage === 'initialization_dispatched') {
+      phase = 'bootstrap';
       try {
         await dependencies.github.dispatch(job.repository, {
           request_id: job.request_id,
@@ -181,6 +201,7 @@ export async function runAstroProvisioning(
       return await persist(() => dependencies.store.awaitCallback());
     }
     if (job.stage === 'source_ready') {
+      phase = 'pages';
       const pages = await dependencies.github.enablePages(job.repository);
       if (new URL(pages.url).href !== new URL(job.site_url).href)
         throw new GithubManagementError('pages', false, true);
@@ -198,11 +219,13 @@ export async function runAstroProvisioning(
               false,
               job.stage === 'repository_created',
             );
-    return dependencies.store.fail({
+    const failure = {
       code: known.code,
       retryable: known.retryable && !known.ambiguous,
       manualReview: known.ambiguous,
-    });
+    };
+    dependencies.observeFailure?.({ phase, providerStatus: known.status, ...failure });
+    return dependencies.store.fail(failure);
   }
 }
 

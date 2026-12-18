@@ -247,9 +247,17 @@ export function githubManagement(
     const upstream = repoPath(configuration.templateRepository);
     const current = await provisioningBackoff(
       async () => {
-        const head = await getRevision(repository, 'main');
-        if (!head) throw new GithubManagementError('connection', true);
-        return head;
+        try {
+          const head = await getRevision(repository, 'main');
+          if (head) return head;
+          throw new GithubManagementError('connection', true, false, 404);
+        } catch (error) {
+          // A verified template-generated repository can be temporarily empty while GitHub
+          // indexes its first commit. A conflict on any write still fails closed.
+          if (error instanceof GithubManagementError && error.status === 409)
+            throw new GithubManagementError('connection', true, false, error.status);
+          throw error;
+        }
       },
       transient,
       wait,

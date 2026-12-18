@@ -225,6 +225,7 @@ describe('Astro instance provisioning', () => {
     });
     let head = generated;
     let exists = false;
+    let targetReads = 0;
     const fetcher: typeof fetch = async (input, init) => {
       const url = new URL(String(input));
       const method = init?.method ?? 'GET';
@@ -241,7 +242,9 @@ describe('Astro instance provisioning', () => {
         exists = true;
         return Response.json(repo(200, job.repository), { status: 201 });
       }
-      if (path.endsWith('/commits/main')) return Response.json(head);
+      if (path.endsWith('/commits/main')) {
+        return ++targetReads === 1 ? new Response(null, { status: 409 }) : Response.json(head);
+      }
       if (path.endsWith('/git/trees/' + approved.commit.tree.sha))
         return Response.json({ tree: [blob], truncated: false });
       if (path.endsWith('/git/trees/' + generated.commit.tree.sha))
@@ -265,13 +268,15 @@ describe('Astro instance provisioning', () => {
       if (path.endsWith('/dispatches')) return new Response(null, { status: 204 });
       throw new Error('Unmocked GitHub request');
     };
-    const client = githubManagement(configuration, fetcher);
+    const wait = vi.fn(async () => {});
+    const client = githubManagement(configuration, fetcher, wait);
     const first = await runAstroProvisioning(claim(), {
       github: client,
       store: store().api,
       endpoints,
     });
     expect(first.stage).toBe('initialization_dispatched');
+    expect(wait).toHaveBeenCalledExactlyOnceWith(500);
     const retried = await runAstroProvisioning(claim(), {
       github: client,
       store: store().api,
@@ -282,6 +287,57 @@ describe('Astro instance provisioning', () => {
     expect(requests.filter(({ path }) => path.endsWith('/generate'))).toHaveLength(1);
     expect(requests.filter(({ method }) => method === 'PATCH')).toHaveLength(1);
     expect(requests.some(({ path }) => path === '/repos/owner/template/commits/main')).toBe(false);
+  });
+
+  it('leaves a verified repository retryable if GitHub has not indexed its first commit after bounded backoff', async () => {
+    const source = {
+      sha: job.template.source_commit,
+      commit: { tree: { sha: 'c'.repeat(40) } },
+      parents: [],
+    };
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(null, { status: 409 }));
+    const wait = vi.fn(async () => {});
+    const adapter = githubManagement(
+      {
+        token: 'test-token',
+        owner: 'owner',
+        templateRepository: 'owner/template',
+        templateRepositoryId: '100',
+        workflow: 'bootstrap-instance.yml',
+        visibility: 'private',
+      },
+      fetcher,
+      wait,
+    );
+    const github = provider({ pinSource: adapter.pinSource });
+    const database = store();
+    const observeFailure = vi.fn();
+    const result = await runAstroProvisioning(claim(), {
+      github,
+      store: database.api,
+      endpoints,
+      observeFailure,
+    });
+    expect(result).toMatchObject({
+      status: 'failed',
+      retryable: true,
+      error_code: 'connection',
+      stage: 'queued',
+    });
+    expect(observeFailure).toHaveBeenCalledExactlyOnceWith({
+      phase: 'repository_source',
+      code: 'connection',
+      providerStatus: 409,
+      retryable: true,
+      manualReview: false,
+    });
+    expect(fetcher).toHaveBeenCalledTimes(4);
+    expect(wait.mock.calls).toEqual([[500], [1500], [3500]]);
+    expect(github.pinSource).toBe(adapter.pinSource);
+    expect(github.getRevision).toHaveBeenCalledWith('owner/template', source.sha);
+    expect(github.generateRepository).toHaveBeenCalledOnce();
+    expect(database.api.checkpoint).not.toHaveBeenCalled();
+    expect(github.dispatch).not.toHaveBeenCalled();
   });
 
   it('stops before touching GitHub if the previously stored specification hash changed', async () => {
