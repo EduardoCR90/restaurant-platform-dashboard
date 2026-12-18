@@ -112,7 +112,7 @@ export function toPortable(value: JSONContent, previous: unknown): Block[] {
             const candidate =
               previousKey && !markDefs.some((def) => def._key === previousKey)
                 ? previousKey
-                : key + '-link-' + markDefs.length;
+                : key.slice(0, 100) + '-link-' + markDefs.length;
             definition = { _type: 'link', _key: candidate, href: attrs.href };
             markDefs.push(definition);
           }
@@ -149,7 +149,7 @@ export function toPortable(value: JSONContent, previous: unknown): Block[] {
         let id =
           old && !used.has(old) && (!reserved.get(old) || reserved.get(old) === span)
             ? old
-            : key + '-span-' + i;
+            : key.slice(0, 100) + '-span-' + i;
         while (used.has(id) || (id !== old && reserved.has(id))) id += 'a';
         used.add(id);
         return { ...span, _key: id };

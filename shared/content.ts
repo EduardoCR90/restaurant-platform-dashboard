@@ -528,9 +528,12 @@ function postPublicationDefaults(value: unknown): unknown {
     slug: !route || route.current === '' ? { _type: 'slug', current: postSlug(title) } : route,
     seo: {
       ...meta,
-      title: meta?.title === '' || !meta?.title ? title : meta.title,
+      title:
+        !meta?.title || (typeof meta.title === 'string' && !meta.title.trim()) ? title : meta.title,
       description:
-        meta?.description === '' || !meta?.description ? excerpt.slice(0, 180) : meta.description,
+        !meta?.description || (typeof meta.description === 'string' && !meta.description.trim())
+          ? excerpt.slice(0, 180)
+          : meta.description,
     },
   };
 }
