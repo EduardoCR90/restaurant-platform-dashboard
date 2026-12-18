@@ -66,3 +66,9 @@ A partir de Astro v0.13.0, **Carta → Categorías → Ordenar categorías** abr
 Los dos editores publican sus propios campos. Un borrador de otra sección conserva sus datos. Los cambios usan la autorización editorial, las revisiones y el seguimiento de despliegues existentes. Si se añaden o retiran categorías durante la edición, revisa y guarda de nuevo la lista completa antes de publicarla.
 
 Para validar la restauración en Piloto Idiomas, anota primero el orden y los horarios publicados. Guarda un borrador de prueba, comprueba que la web conserva los valores anteriores y publícalo desde el modal. Tras confirmar el despliegue, vuelve a guardar y publicar los valores originales. Para comprobar un aviso sin afectar al contenido actual, usa una fecha futura o comprueba el cambio de día con un reloj simulado. Puedes descartar cualquier borrador sin publicarlo.
+
+## Entradas del Blog
+
+La entrada se edita en Contenido, Portada y Revisar y publicar. El título, el resumen, el cuerpo y la imagen con texto alternativo se validan en su paso. Los borradores pueden guardarse incompletos. Si la ruta y los metadatos SEO se dejan vacíos, se derivan al publicar del título y el resumen. Una ruta o un SEO previamente guardados se conservan.
+
+Tiptap se carga solo en el Blog y guarda el contenido en Portable Text. Las claves de los párrafos, los fragmentos y los enlaces existentes se reaprovechan, incluidas las que identifican traducciones. Los cambios siguen el flujo normal de guardado, confirmación de publicación y seguimiento del despliegue. El template v0.16.0 renderiza los formatos y listas anidadas en HTML.

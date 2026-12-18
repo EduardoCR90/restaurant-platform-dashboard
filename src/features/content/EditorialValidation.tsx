@@ -39,9 +39,11 @@ export function EditorialField({
   const failed = issues.length > 0;
   useEffect(() => {
     if (!failed) return;
-    const input = wrapper.current?.querySelector<HTMLElement>(
-      'input:not([type=hidden]),textarea,select,button',
-    );
+    const input =
+      wrapper.current?.querySelector<HTMLElement>('[contenteditable=true]') ??
+      wrapper.current?.querySelector<HTMLElement>(
+        'input:not([type=hidden]):not([aria-hidden=true]),textarea,select,button',
+      );
     if (!input) return;
     const before = input.getAttribute('aria-describedby');
     input.setAttribute('aria-describedby', [before, id].filter(Boolean).join(' '));
@@ -70,16 +72,20 @@ export function EditorialField({
 
 export function revealFirstEditorialError() {
   requestAnimationFrame(() => {
-    const field = document.querySelector<HTMLElement>('[data-editorial-error]');
+    const field = [...document.querySelectorAll<HTMLElement>('[data-editorial-error]')].find(
+      (item) => !item.closest('[hidden]'),
+    );
     if (!field) return;
     let parent = field.parentElement;
     while (parent) {
       if (parent instanceof HTMLDetailsElement) parent.open = true;
       parent = parent.parentElement;
     }
-    const input = field.querySelector<HTMLElement>(
-      'input:not([type=hidden]),textarea,select,button',
-    );
+    const input =
+      field.querySelector<HTMLElement>('[contenteditable=true]') ??
+      field.querySelector<HTMLElement>(
+        'input:not([type=hidden]):not([aria-hidden=true]),textarea,select,button',
+      );
     if (input) input.focus({ preventScroll: true });
     field.scrollIntoView({ block: 'nearest' });
   });

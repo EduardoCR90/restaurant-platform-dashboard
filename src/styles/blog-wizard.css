@@ -1,0 +1,133 @@
+.editor-form.blog-editor-form {
+  max-width: none;
+}
+.blog-editor-form fieldset {
+  min-width: 0;
+}
+.blog-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.45rem;
+  padding: 0;
+  margin: 0 0 1.4rem;
+  list-style: none;
+  border-bottom: 1px solid var(--line);
+}
+.blog-steps li {
+  padding: 0.65rem 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.blog-steps li[aria-current] {
+  color: var(--pine);
+  box-shadow: inset 0 -3px var(--pine);
+  font-weight: 700;
+}
+.blog-steps span {
+  display: block;
+  font-size: 0.72em;
+  font-weight: bold;
+}
+.blog-wizard section {
+  display: grid;
+  gap: 0.8rem;
+}
+.blog-wizard section[hidden] {
+  display: none;
+}
+.blog-wizard h2 {
+  margin: 0;
+}
+.blog-body-label {
+  font-weight: 650;
+  margin: 0 0 0.45rem;
+}
+.blog-rich {
+  border: 1px solid var(--line);
+  background: var(--white);
+}
+.blog-toolbar,
+.blog-link-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.45rem;
+  border-bottom: 1px solid var(--line);
+}
+.blog-toolbar button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.35rem 0.5rem;
+}
+.blog-toolbar button[aria-pressed='true'] {
+  background: var(--pine);
+  color: var(--white);
+  border-color: var(--pine);
+}
+.blog-link-tools {
+  align-items: end;
+  gap: 0.55rem;
+}
+.blog-link-tools label {
+  flex: 1 1 14rem;
+}
+.blog-rich [contenteditable],
+.blog-review-copy {
+  overflow-wrap: anywhere;
+}
+.blog-rich [contenteditable] {
+  min-height: 15rem;
+  padding: 1rem;
+}
+.blog-rich [contenteditable]:focus-visible {
+  outline: 2px solid var(--pine);
+  outline-offset: -2px;
+}
+.blog-rich [contenteditable] > :first-child {
+  margin-top: 0;
+}
+.blog-rich [contenteditable] :is(ul, ol),
+.blog-review-copy :is(ul, ol) {
+  padding-inline-start: 1.5rem;
+}
+.blog-review {
+  border: 1px solid var(--line);
+  background: var(--white);
+  padding: clamp(0.85rem, 3vw, 2rem);
+}
+.blog-review img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  margin-bottom: 1rem;
+}
+.blog-review header,
+.blog-review-copy {
+  max-width: 72ch;
+  margin-inline: auto;
+}
+.blog-review header h3 {
+  font-size: clamp(1.7rem, 5vw, 3rem);
+  overflow-wrap: anywhere;
+  margin: 0.35rem 0;
+}
+.blog-step-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.blog-save-bar {
+  padding-bottom: max(0.7rem, env(safe-area-inset-bottom));
+}
+@media (max-width: 700px) {
+  .blog-step-actions {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    width: 100%;
+  }
+  .blog-save-bar {
+    gap: 0.45rem;
+  }
+}

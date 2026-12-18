@@ -505,16 +505,53 @@ const publicationBlock = z.unknown().transform((value, ctx) => {
   for (const issue of parsed.error.issues) ctx.addIssue({ ...issue });
   return z.NEVER;
 });
+export function postSlug(title: string) {
+  return title
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 80)
+    .replace(/-$/g, '');
+}
+
+function postPublicationDefaults(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const post = value as JsonRecord;
+  const title = typeof post.title === 'string' ? post.title.trim() : '';
+  const excerpt = typeof post.excerpt === 'string' ? post.excerpt.trim() : '';
+  const route = post.slug as { current?: unknown } | undefined;
+  const meta = post.seo as { title?: string; description?: string } | undefined;
+  return {
+    ...post,
+    slug: !route || route.current === '' ? { _type: 'slug', current: postSlug(title) } : route,
+    seo: {
+      ...meta,
+      title: meta?.title === '' || !meta?.title ? title : meta.title,
+      description:
+        meta?.description === '' || !meta?.description ? excerpt.slice(0, 180) : meta.description,
+    },
+  };
+}
+
 const publishSchemas = {
   ...documentSchemas,
   page: documentSchemas.page.extend({ blocks: z.array(publicationBlock).max(100).optional() }),
+  post: documentSchemas.post.extend({
+    body: richBody.refine(
+      (blocks) => blocks.some((block) => block.children.some((span) => span.text.trim())),
+      'Escribe el contenido de la entrada.',
+    ),
+  }),
 };
 export function validateContent(
   kind: Kind,
   value: unknown,
   stage: 'draft' | 'publish' = 'publish',
 ): JsonRecord {
-  const result = (stage === 'draft' ? draftSchemas : publishSchemas)[kind].parse(value);
+  const input = kind === 'post' && stage === 'publish' ? postPublicationDefaults(value) : value;
+  const result = (stage === 'draft' ? draftSchemas : publishSchemas)[kind].parse(input);
   if ('blocks' in result && result.blocks) {
     const keys = result.blocks.map((b) => b._key);
     if (new Set(keys).size !== keys.length) throw new Error('Hay bloques con claves duplicadas');

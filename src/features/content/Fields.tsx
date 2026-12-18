@@ -59,10 +59,24 @@ export function FormFields({
     </>
   );
 }
+export function editorialImageUrl(
+  value: unknown,
+  integration?: { external_project_id: string; external_dataset: string },
+  width = 500,
+) {
+  const ref = asRecord(asRecord(value).asset)._ref;
+  const match =
+    typeof ref === 'string' ? ref.match(/^image-([a-z0-9]+)-(\d+x\d+)-(jpg|png|webp)$/) : null;
+  return match && integration
+    ? `https://cdn.sanity.io/images/${integration.external_project_id}/${integration.external_dataset}/${match[1]}-${match[2]}.${match[3]}?w=${width}&auto=format`
+    : null;
+}
+
 export function ImageField({
   restaurantId,
   restoreLabel,
   onBusy,
+  requiredAlt,
   value,
   onChange,
   removable,
@@ -72,6 +86,7 @@ export function ImageField({
   removable: boolean;
   restaurantId?: string;
   restoreLabel?: string;
+  requiredAlt?: boolean;
   onBusy?: (busy: boolean) => void;
 }) {
   const guard = useUnsavedChanges();
@@ -90,12 +105,7 @@ export function ImageField({
   const ref = asRecord(data.asset)._ref;
   const targetId = restaurantId ?? ctx.restaurant?.id;
   const integration = ctx.data?.integrations.find((i) => i.restaurant_id === targetId);
-  const match =
-    typeof ref === 'string' ? ref.match(/^image-([a-z0-9]+)-(\d+x\d+)-(jpg|png|webp)$/) : null;
-  const src =
-    match && integration
-      ? `https://cdn.sanity.io/images/${integration.external_project_id}/${integration.external_dataset}/${match[1]}-${match[2]}.${match[3]}?w=500&auto=format`
-      : null;
+  const src = editorialImageUrl(value, integration);
   async function upload(file: File) {
     if (!targetId) return;
     const finish = guard.beginOperation();
@@ -146,8 +156,9 @@ export function ImageField({
       {typeof ref === 'string' && (
         <>
           <label>
-            Texto alternativo
+            Texto alternativo{requiredAlt && ' *'}
             <input
+              aria-required={requiredAlt || undefined}
               placeholder="Ejemplo: hamburguesa con queso y cebolla caramelizada"
               value={String(data.alt || '')}
               onChange={(e) => onChange({ ...data, alt: e.target.value })}

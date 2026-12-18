@@ -34,6 +34,7 @@ import type { ReferenceOptions } from './Fields';
 import { MenuQr } from './MenuQr';
 import { ThemeEditor } from './ThemeEditor';
 import { BlockEditor } from './BlockEditor';
+import { BlogWizard, blogIssueStep, issuesInBlogStep } from './BlogWizard';
 const draftSaved = 'Borrador guardado. Estos cambios todavía no son públicos.';
 const currency = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
 const filterStateLabels = {
@@ -321,6 +322,8 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
         ? ctx.blogAllowed
         : ctx.contentAllowed;
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [postStep, setPostStep] = useState<number>(location.state?.postStep ?? 0);
+  const [postImageBusy, setPostImageBusy] = useState(false);
   const [pendingLogo, setPendingLogo] = useState<Blob | null>(null);
   const scope = appearanceTarget ? ('appearance' as const) : undefined;
   const [preparingLogo, setPreparingLogo] = useState(false);
@@ -349,6 +352,10 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
     [guard],
   );
   const [version, setVersion] = useState(0);
+  useEffect(() => {
+    setPostStep(location.state?.postStep ?? 0);
+    setPostImageBusy(false);
+  }, [id, restaurant?.id, location.state]);
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -416,6 +423,13 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
     )
       next = { ...next, reviewed: false };
     setDocument(next);
+    if (kind === 'post')
+      setIssues((items) =>
+        items.filter(
+          (issue) =>
+            typeof issue.path[0] !== 'string' || next[issue.path[0]] === document[issue.path[0]],
+        ),
+      );
     setDirty(!!pendingLogo || JSON.stringify(next) !== JSON.stringify(baseline.current));
     setMessage('');
   }
@@ -429,13 +443,37 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
           ? reason.message
           : fallback,
     );
-    if (issues.length) revealFirstEditorialError();
+    if (issues.length) {
+      const target = kind === 'post' ? blogIssueStep(issues) : -1;
+      if (target >= 0) setPostStep(target);
+      revealFirstEditorialError();
+    }
+  }
+  function changePostStep(direction: -1 | 1) {
+    if (direction === 1) {
+      try {
+        validateContent('post', document);
+      } catch (reason) {
+        const errors = issuesInBlogStep(fieldIssues(reason), postStep);
+        if (errors.length) {
+          setIssues(errors);
+          revealFirstEditorialError();
+          return;
+        }
+      }
+    }
+    setIssues([]);
+    setPostStep(postStep + direction);
+    requestAnimationFrame(() =>
+      window.document.querySelector<HTMLElement>('[data-blog-step-heading]')?.focus(),
+    );
   }
   async function save(event: FormEvent) {
     event.preventDefault();
     if (
       busy ||
       preparingLogo ||
+      postImageBusy ||
       appearanceUnavailable ||
       loading ||
       !dirty ||
@@ -500,7 +538,10 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
       toast('Se guardaron los cambios.');
       finish();
       if (id === 'new')
-        navigate(`/content/${kind}/${next.id}`, { replace: true, state: { savedDraft: true } });
+        navigate(`/content/${kind}/${next.id}`, {
+          replace: true,
+          state: { savedDraft: true, ...(kind === 'post' ? { postStep } : {}) },
+        });
     } catch (e) {
       if (!mounted.current) return;
       showError(e, 'No se pudo guardar el borrador.');
@@ -514,7 +555,16 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
     }
   }
   async function publish() {
-    if (busy || preparingLogo || !hasDraft || !kind || !restaurant || !snapshot?.draftRev || dirty)
+    if (
+      busy ||
+      preparingLogo ||
+      postImageBusy ||
+      !hasDraft ||
+      !kind ||
+      !restaurant ||
+      !snapshot?.draftRev ||
+      dirty
+    )
       return;
     try {
       if (!scope) validateContent(kind, document);
@@ -801,7 +851,11 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
           </p>
           {(!error || Object.keys(document).length > 0) && (
             <EditorialIssues.Provider value={issues}>
-              <form className="editor-form" onSubmit={save} noValidate>
+              <form
+                className={kind === 'post' ? 'editor-form blog-editor-form' : 'editor-form'}
+                onSubmit={save}
+                noValidate
+              >
                 {kind === 'settings' && snapshot?.visualContractVersion !== 2 && (
                   <StatusBanner
                     tone="pending"
@@ -894,6 +948,14 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
                         title="La configuración cromática necesita la versión actual del servidor editorial."
                       />
                     )
+                  ) : kind === 'post' ? (
+                    <BlogWizard
+                      value={document}
+                      onChange={change}
+                      busy={busy}
+                      step={postStep}
+                      onImageBusy={setPostImageBusy}
+                    />
                   ) : (
                     <EditorialForm
                       kind={kind}
@@ -967,19 +1029,45 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
                     </details>
                   )}
                 </fieldset>
-                <div className="save-bar">
+                <div className={kind === 'post' ? 'save-bar blog-save-bar' : 'save-bar'}>
+                  {kind === 'post' && (
+                    <div className="blog-step-actions">
+                      {postStep > 0 && (
+                        <button
+                          type="button"
+                          disabled={busy || postImageBusy}
+                          onClick={() => changePostStep(-1)}
+                        >
+                          Anterior
+                        </button>
+                      )}
+                      {postStep < 2 && (
+                        <button
+                          type="button"
+                          className="primary"
+                          disabled={busy || postImageBusy}
+                          onClick={() => changePostStep(1)}
+                        >
+                          Siguiente
+                        </button>
+                      )}
+                    </div>
+                  )}
                   <button
                     className="primary"
-                    disabled={busy || preparingLogo || appearanceUnavailable || !dirty}
+                    disabled={
+                      busy || preparingLogo || postImageBusy || appearanceUnavailable || !dirty
+                    }
                   >
                     Guardar borrador
                   </button>
-                  {!snapshot?.withdrawn && (
+                  {!snapshot?.withdrawn && (kind !== 'post' || postStep === 2) && (
                     <button
                       type="button"
                       disabled={
                         busy ||
                         preparingLogo ||
+                        postImageBusy ||
                         dirty ||
                         !hasDraft ||
                         (!!snapshot?.permissions?.designDraft &&
@@ -1003,6 +1091,7 @@ export function ContentEditor({ appearanceTarget }: { appearanceTarget?: Restaur
                     </button>
                   )}
                   {snapshot?.publishedRev &&
+                    (kind !== 'post' || postStep === 2) &&
                     canWithdraw(kind, document) &&
                     (snapshot.withdrawn ? (
                       <button
