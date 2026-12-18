@@ -100,9 +100,8 @@ async function ensureRepository(
   const template = await github.getRepository(github.templateRepository);
   if (!template) throw new GithubManagementError('template_mismatch', false);
   validateTemplate(template, github);
-  if (
-    (await github.getHead(template.fullName, template.defaultBranch)) !== job.template.source_commit
-  )
+  const approved = await github.getRevision(template.fullName, job.template.source_commit);
+  if (!approved || approved.sha !== job.template.source_commit)
     throw new GithubManagementError('template_mismatch', false);
 
   let source: AstroRepositoryValidationSource = 'existing';
@@ -132,6 +131,7 @@ async function ensureRepository(
     }
   }
   validateTarget(repository, job, github, source, observe);
+  await github.pinSource(repository.fullName, approved);
   return repository;
 }
 

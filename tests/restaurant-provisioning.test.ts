@@ -267,6 +267,54 @@ describe('complete restaurant provisioning', () => {
     expect(database.complete).toHaveBeenCalledWith(id('7'));
   });
 
+  it('restarts only the Astro child on explicit retry and keeps an assigned client', async () => {
+    const interrupted: RestaurantProvisioningJob = {
+      ...job,
+      stage: 'astro',
+      restaurant_id: sanity.restaurant_id,
+      integration_id: sanity.integration_id,
+      sanity,
+      astro: {
+        ...astro,
+        status: 'failed',
+        stage: 'queued',
+        retryable: true,
+        error_code: 'template_mismatch',
+      },
+    };
+    const database = store(interrupted);
+    const assignment = { ensure: vi.fn() };
+    vi.mocked(database.prepareInvitation).mockResolvedValue({
+      ...interrupted,
+      stage: 'client_invitation',
+      client_user_id: id('7'),
+    });
+    const children = {
+      sanity: vi.fn(),
+      astro: vi.fn(async () => ({
+        ...astro,
+        status: 'succeeded' as const,
+        stage: 'completed' as const,
+        deployment_id: id('8'),
+      })),
+    };
+    const result = await runRestaurantProvisioning(
+      { execute: true, leaseToken: id('9'), job: interrupted },
+      'retry',
+      {
+        children,
+        assignment,
+        store: database,
+        readiness: { sanity: true, astro: true, invitations: true },
+      },
+    );
+    expect(children.astro).toHaveBeenCalledExactlyOnceWith('retry', interrupted);
+    expect(children.sanity).not.toHaveBeenCalled();
+    expect(assignment.ensure).not.toHaveBeenCalled();
+    expect(database.complete).toHaveBeenCalledWith(id('7'));
+    expect(result.request_id).toBe(interrupted.request_id);
+  });
+
   it('never retries a failed child unless the aggregate retry is explicit', async () => {
     const failed = {
       ...job,
