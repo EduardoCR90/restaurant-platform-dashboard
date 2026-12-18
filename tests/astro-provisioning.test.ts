@@ -86,7 +86,12 @@ function provider(overrides: Partial<GithubManagement> = {}): GithubManagement {
     templateRepositoryId: '100',
     workflow: 'bootstrap-instance.yml',
     getRepository: vi.fn(async (name) => (name === 'owner/template' ? template : null)),
-    getHead: vi.fn(async () => job.template.source_commit),
+    getRevision: vi.fn(async () => ({
+      sha: job.template.source_commit,
+      commit: { tree: { sha: 'b'.repeat(40) } },
+      parents: [],
+    })),
+    pinSource: vi.fn(async () => undefined),
     generateRepository: vi.fn(async () => ({
       id: '200',
       fullName: job.repository,
@@ -187,6 +192,110 @@ describe('Astro instance provisioning', () => {
     expect(inputs.specification_hash).toMatch(/^[a-f0-9]{64}$/);
     expect(Buffer.from(inputs.specification_b64, 'base64url').toString()).not.toContain('token');
     expect(database.failures).toEqual([]);
+  });
+
+  it('pins the approved tree when the generated snapshot comes from a newer main', async () => {
+    const revision = (sha: string, tree: string) => ({
+      sha,
+      commit: { tree: { sha: tree } },
+      parents: [],
+    });
+    const approved = revision(job.template.source_commit, 'e'.repeat(40));
+    const generated = revision('b'.repeat(40), 'd'.repeat(40));
+    const blob = { path: 'src/page.ts', mode: '100644', type: 'blob', sha: 'c'.repeat(40) };
+    const newCommit = 'f'.repeat(40);
+    const requests: { method: string; path: string; body: unknown }[] = [];
+    const configuration = {
+      token: 'test-token',
+      owner: 'owner',
+      templateRepository: 'owner/template',
+      templateRepositoryId: '100',
+      workflow: 'bootstrap-instance.yml',
+      visibility: 'private' as const,
+    };
+    const repo = (id: number, full_name: string) => ({
+      id,
+      full_name,
+      private: true,
+      default_branch: 'main',
+      owner: { login: 'owner' },
+      ...(id === 100
+        ? { is_template: true }
+        : { template_repository: { id: 100, full_name: 'owner/template' } }),
+    });
+    let head = generated;
+    let exists = false;
+    const fetcher: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      const path = url.pathname;
+      requests.push({ method, path, body });
+      if (path === '/repos/owner/template') return Response.json(repo(100, 'owner/template'));
+      if (path === '/repos/owner/' + job.repository.split('/')[1])
+        return exists
+          ? Response.json(repo(200, job.repository))
+          : new Response(null, { status: 404 });
+      if (path.endsWith('/commits/' + approved.sha)) return Response.json(approved);
+      if (path.endsWith('/generate')) {
+        exists = true;
+        return Response.json(repo(200, job.repository), { status: 201 });
+      }
+      if (path.endsWith('/commits/main')) return Response.json(head);
+      if (path.endsWith('/git/trees/' + approved.commit.tree.sha))
+        return Response.json({ tree: [blob], truncated: false });
+      if (path.endsWith('/git/trees/' + generated.commit.tree.sha))
+        return Response.json({ tree: [], truncated: false });
+      if (path.endsWith('/git/blobs/' + blob.sha))
+        return Response.json({ content: 'YQ==', encoding: 'base64' });
+      if (path.endsWith('/git/blobs')) return Response.json({ sha: blob.sha }, { status: 201 });
+      if (path.endsWith('/git/trees')) {
+        expect(body).toEqual({ tree: [blob] });
+        return Response.json({ sha: approved.commit.tree.sha }, { status: 201 });
+      }
+      if (path.endsWith('/git/commits')) {
+        expect(body).toMatchObject({ tree: approved.commit.tree.sha, parents: [generated.sha] });
+        return Response.json({ sha: newCommit }, { status: 201 });
+      }
+      if (path.endsWith('/git/refs/heads/main')) {
+        expect(body).toEqual({ sha: newCommit, force: false });
+        head = revision(newCommit, approved.commit.tree.sha);
+        return Response.json({});
+      }
+      if (path.endsWith('/dispatches')) return new Response(null, { status: 204 });
+      throw new Error('Unmocked GitHub request');
+    };
+    const client = githubManagement(configuration, fetcher);
+    const first = await runAstroProvisioning(claim(), {
+      github: client,
+      store: store().api,
+      endpoints,
+    });
+    expect(first.stage).toBe('initialization_dispatched');
+    const retried = await runAstroProvisioning(claim(), {
+      github: client,
+      store: store().api,
+      endpoints,
+    });
+    expect(retried.stage).toBe('initialization_dispatched');
+    expect(retried.specification_hash).toBe(first.specification_hash);
+    expect(requests.filter(({ path }) => path.endsWith('/generate'))).toHaveLength(1);
+    expect(requests.filter(({ method }) => method === 'PATCH')).toHaveLength(1);
+    expect(requests.some(({ path }) => path === '/repos/owner/template/commits/main')).toBe(false);
+  });
+
+  it('stops before touching GitHub if the previously stored specification hash changed', async () => {
+    const github = provider();
+    const database = store();
+    await runAstroProvisioning(claim({ ...job, specification_hash: '0'.repeat(64) }), {
+      github,
+      store: database.api,
+      endpoints,
+    });
+    expect(github.getRepository).not.toHaveBeenCalled();
+    expect(database.failures).toEqual([
+      { code: 'template_mismatch', retryable: false, manualReview: true },
+    ]);
   });
 
   it('accepts missing template metadata only in the successful generation response', async () => {

@@ -62,3 +62,7 @@ El bootstrap necesita `contents:write`, `actions:write` e `id-token:write` únic
 - El empaquetado de Supabase CLI se valida contra localhost; no contacta con Supabase ni GitHub reales.
 
 Antes de la primera creación controlada, configura los secretos, mantén habilitado el modo template, verifica el plan de Pages y usa el panel integral para reunir en una sola solicitud el alta de Sanity, la selección visual/módulos y esta etapa Astro.
+
+El catálogo vincula cada alta a un commit inmutable del template. GitHub genera el repositorio desde su rama predeterminada. Tras verificar la procedencia, el servicio compara el árbol generado con el aprobado y usa el existente si coincide. Si difieren, un repositorio recién generado puede recibir el árbol aprobado mediante un avance rápido, sin forzar la rama. El hash del árbol debe coincidir con el aprobado antes de pasar al bootstrap. Un repositorio con cambios posteriores y contenido distinto pasa a revisión. Si la revisión cambia archivos de Actions, el token de GitHub debe tener permiso para actualizar esos workflows.
+
+Para el expediente anterior a la corrección, consulta la [recuperación de Basilio](basilio-provisioning-recovery.md).

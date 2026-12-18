@@ -25,7 +25,26 @@ const repositorySchema = z
       .optional(),
   })
   .passthrough();
-const commitSchema = z.object({ sha: z.string().regex(/^[a-f0-9]{40}$/) }).passthrough();
+const sha = z.string().regex(/^[a-f0-9]{40}$/);
+const commitSchema = z.object({
+  sha,
+  commit: z.object({ tree: z.object({ sha }) }),
+  parents: z.array(z.object({ sha })),
+});
+const blobId = z.object({ sha });
+const gitTreeSchema = z.object({
+  truncated: z.literal(false),
+  tree: z.array(
+    z.object({
+      path: z.string().min(1),
+      mode: z.string(),
+      type: z.enum(['blob', 'tree', 'commit']),
+      sha,
+    }),
+  ),
+});
+const gitBlobSchema = z.object({ encoding: z.literal('base64'), content: z.string() });
+type GithubRevision = z.infer<typeof commitSchema>;
 const contentSchema = z
   .object({
     type: z.literal('file'),
@@ -61,7 +80,8 @@ export type GithubManagement = {
   templateRepositoryId: string;
   workflow: string;
   getRepository(repository: string): Promise<GithubRepository | null>;
-  getHead(repository: string, branch: string): Promise<string>;
+  getRevision(repository: string, ref: string): Promise<GithubRevision | null>;
+  pinSource(repository: string, approved: GithubRevision): Promise<void>;
   generateRepository(name: string, description: string): Promise<GithubRepository>;
   dispatch(repository: string, inputs: Record<string, string>): Promise<void>;
   readFile(repository: string, path: string, ref: string): Promise<Uint8Array>;
@@ -214,6 +234,98 @@ export function githubManagement(
     if (!parsed.success) throw new GithubManagementError('pages', false, true);
     return parsed.data;
   };
+  async function getRevision(repository: string, ref: string) {
+    const result = await call(
+      `${repoPath(repository)}/commits/${encodeURIComponent(ref)}`,
+      {},
+      [200, 404],
+    );
+    return result ? commitSchema.parse(result) : null;
+  }
+  async function pinSource(repository: string, approved: GithubRevision) {
+    const target = repoPath(repository);
+    const upstream = repoPath(configuration.templateRepository);
+    const current = await provisioningBackoff(
+      async () => {
+        const head = await getRevision(repository, 'main');
+        if (!head) throw new GithubManagementError('connection', true);
+        return head;
+      },
+      transient,
+      wait,
+    );
+    const expectedTree = approved.commit.tree.sha;
+    if (current.commit.tree.sha === expectedTree) return;
+    // A GitHub-generated repository starts with one snapshot. Never replace later work.
+    if (current.parents.length !== 0)
+      throw new GithubManagementError('repository_conflict', false, true);
+
+    async function tree(path: string, id: string) {
+      const value = gitTreeSchema.safeParse(await call(`${path}/git/trees/${id}?recursive=1`));
+      if (!value.success || value.data.tree.some((entry) => entry.type === 'commit'))
+        throw new GithubManagementError('template_mismatch', false, true);
+      return value.data.tree.filter((entry) => entry.type === 'blob');
+    }
+    const [existing, desired] = await Promise.all([
+      tree(target, current.commit.tree.sha),
+      tree(upstream, expectedTree),
+    ]);
+    const present = new Set(existing.map((entry) => entry.sha));
+    const missing = [...new Set(desired.map((entry) => entry.sha))].filter(
+      (id) => !present.has(id),
+    );
+    const write = (location: string, body: unknown, method = 'POST', status = 201) =>
+      call(
+        `${target}${location}`,
+        {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        },
+        [status],
+        'write',
+      );
+
+    const writeObject = async (location: string, body: unknown) => {
+      try {
+        return blobId.parse(await write(location, body));
+      } catch (error) {
+        // An interrupted object write cannot publish or change the repository.
+        if (error instanceof GithubManagementError && error.ambiguous && error.retryable)
+          throw new GithubManagementError(error.code, true);
+        throw error;
+      }
+    };
+    for (let offset = 0; offset < missing.length; offset += 6) {
+      await Promise.all(
+        missing.slice(offset, offset + 6).map(async (id) => {
+          const blob = gitBlobSchema.parse(await call(`${upstream}/git/blobs/${id}`));
+          // Uploading immutable objects is safe to repeat and does not change any branch.
+          const uploaded = await writeObject('/git/blobs', blob);
+          if (uploaded.sha !== id)
+            throw new GithubManagementError('template_mismatch', false, true);
+        }),
+      );
+    }
+    const createdTree = await writeObject('/git/trees', { tree: desired });
+    if (createdTree.sha !== expectedTree)
+      throw new GithubManagementError('template_mismatch', false, true);
+    const commit = await writeObject('/git/commits', {
+      message: `Pin restaurant template ${approved.sha}`,
+      tree: expectedTree,
+      parents: [current.sha],
+    });
+    try {
+      await write('/git/refs/heads/main', { sha: commit.sha, force: false }, 'PATCH', 200);
+    } catch (error) {
+      if (!(error instanceof GithubManagementError) || !error.ambiguous) throw error;
+      const settled = await getRevision(repository, 'main');
+      if (settled?.sha === commit.sha) return;
+      if (settled?.sha === current.sha && error.retryable)
+        throw new GithubManagementError(error.code, true);
+      throw new GithubManagementError('repository_conflict', false, true);
+    }
+  }
   return {
     getPages: pages,
     owner: configuration.owner,
@@ -222,10 +334,8 @@ export function githubManagement(
     templateRepositoryId: configuration.templateRepositoryId,
     workflow: configuration.workflow,
     getRepository,
-    async getHead(repository, branch) {
-      const result = await call(`${repoPath(repository)}/commits/${encodeURIComponent(branch)}`);
-      return commitSchema.parse(result).sha;
-    },
+    getRevision,
+    pinSource,
     async generateRepository(name, description) {
       const result = await call(
         `${repoPath(configuration.templateRepository)}/generate`,
