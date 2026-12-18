@@ -43,6 +43,22 @@ it('preserves translated paths, structural keys and inline link/format across ed
   expect(localizableFields({ body: text }, 'post')).toEqual(localizableFields({ body }, 'post'));
 });
 
+it('rekeys both pieces of a split span and keeps the new paths stable during further formatting', () => {
+  const draft = toEditor([body[0]]);
+  const block = draft.content![0];
+  const initial = block.content![0];
+  block.content = [
+    { ...initial, text: 'Tí', marks: [...initial.marks!, { type: 'bold' }] },
+    { ...initial, text: 'tulo' },
+  ];
+  const first = toPortable(draft, [body[0]]);
+  const ids = first[0].children.map((span) => span._key);
+  expect(ids).not.toContain('titleSpan');
+  expect(new Set(ids).size).toBe(2);
+  block.content[0].marks!.push({ type: 'underline' });
+  expect(toPortable(draft, first)[0].children.map((span) => span._key)).toEqual(ids);
+});
+
 it('accepts empty drafts and validates publication with derived route and SEO', () => {
   expect(validateContent('post', { title: 'Borrador', body: [] }, 'draft')).toMatchObject({
     title: 'Borrador',

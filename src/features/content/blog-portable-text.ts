@@ -133,9 +133,14 @@ export function toPortable(value: JSONContent, previous: unknown): Block[] {
         last.text += text;
       else spans.push({ _type: 'span', _key: metadata?.key, text, marks });
     }
-    // A formatting command may split a span. Keep its original key on the unchanged piece when possible.
+    // A split must not attach a whole-span translation to one shorter fragment.
+    const originals = before?.children ?? [];
+    const occurrences = new Map<string, number>();
+    for (const { _key } of spans) {
+      if (_key) occurrences.set(_key, (occurrences.get(_key) ?? 0) + 1);
+    }
     const reserved = new Map(
-      (before?.children ?? [])
+      originals
         .filter((span) => span._key)
         .map((span) => [
           span._key!,
@@ -146,11 +151,20 @@ export function toPortable(value: JSONContent, previous: unknown): Block[] {
     const children = (spans.length ? spans : [{ _type: 'span' as const, text: '', marks: [] }]).map(
       (span, i) => {
         const old = span._key;
-        let id =
-          old && !used.has(old) && (!reserved.get(old) || reserved.get(old) === span)
+        const prior = originals[i];
+        const candidate =
+          old && (occurrences.get(old) === 1 || reserved.get(old) === span)
             ? old
-            : key.slice(0, 100) + '-span-' + i;
-        while (used.has(id) || (id !== old && reserved.has(id))) id += 'a';
+            : prior?.text === span.text && !reserved.get(prior._key ?? '')
+              ? prior._key
+              : undefined;
+        let id = candidate && !used.has(candidate) ? candidate : '';
+        for (
+          let suffix = 0;
+          !id || (id !== candidate && (used.has(id) || reserved.has(id)));
+          suffix++
+        )
+          id = key.slice(0, 100) + '-span-' + i + '-' + suffix;
         used.add(id);
         return { ...span, _key: id };
       },
