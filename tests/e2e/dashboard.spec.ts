@@ -1403,6 +1403,13 @@ test('el wizard del Blog formatea solo la selección y conserva el borrador al r
   await expect(body.locator('u')).toHaveCount(0);
   await page.getByRole('button', { name: 'Rehacer' }).click();
   await expect(body.locator('u')).toHaveText('Texto');
+  for (const name of ['Negrita', 'Cursiva', 'Tachado'])
+    await page.getByRole('button', { name, exact: true }).click();
+  await page.getByRole('button', { name: 'Enlace', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Dirección del enlace' }).fill('/carta/');
+  await page.getByRole('button', { name: 'Aplicar enlace' }).click();
+  await expect(body.locator('a')).toHaveAttribute('href', '/carta/');
+  await expect(body.locator('s')).toHaveText('Texto');
   await page.getByRole('button', { name: 'Guardar borrador' }).click();
   await expect(page.getByText(/Estos cambios todavía no son públicos/)).toBeVisible();
   expect(workspace.published().body?.[0].children[0].marks).toEqual([]);
@@ -1420,7 +1427,16 @@ test('el wizard del Blog formatea solo la selección y conserva el borrador al r
     .poll(
       () => workspace.published().body?.[0].children.find((span) => span.text === 'Texto')?.marks,
     )
-    .toEqual(['underline']);
+    .toEqual(expect.arrayContaining(['underline', 'strong', 'em', 'strike-through']));
+  expect(
+    workspace.published().body?.[0].children.find((span) => span.text === ' de ensayo')?.marks,
+  ).toEqual([]);
+  await test
+    .info()
+    .attach('publicacion-portable-text', {
+      body: JSON.stringify(workspace.published()),
+      contentType: 'application/json',
+    });
   for (const width of [320, 390, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
