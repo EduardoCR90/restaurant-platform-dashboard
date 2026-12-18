@@ -80,7 +80,7 @@ async function mockedWorkspace(
               },
             ],
             image: {
-              _type: 'image',
+              _type: 'editorialImage',
               alt: 'Mesa preparada',
               asset: {
                 _type: 'reference',
@@ -198,7 +198,7 @@ async function mockedWorkspace(
             designDraft: false,
             editPageBlocks: true,
           },
-          kind: 'page',
+          kind: blog ? 'post' : 'page',
           draftRev: 'new-draft',
           publishedRev: null,
           document: request.document!,
@@ -1385,27 +1385,111 @@ test('Super Admin asigna varios restaurantes en una invitación aislada', async 
   ]);
 });
 
-test('El propietario edita Portable Text en el Blog y conserva el formato al guardar', async ({
+test('el wizard del Blog formatea solo la selección y conserva el borrador al recargar', async ({
+  page,
+}) => {
+  const workspace = await mockedWorkspace(page, false, true, true);
+  await page.route('**/rest/v1/restaurant_integrations?*', (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: b,
+          restaurant_id: restaurantId,
+          provider: 'sanity',
+          external_project_id: 'blogfixture',
+          external_dataset: 'production',
+        },
+      ],
+    }),
+  );
+  await page.route('https://cdn.sanity.io/images/blogfixture/**', (route) =>
+    route.fulfill({ path: 'tests/fixtures/restaurant-logo.png', contentType: 'image/png' }),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/content/post');
+  await page.getByText('Experiencias', { exact: true }).click();
+  const body = page.getByRole('textbox', { name: 'Contenido de la entrada *' });
+  await expect(body).toHaveText('Texto de ensayo');
+  await body.press('Home');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight');
+  const underline = page.getByRole('button', { name: 'Subrayado' });
+  await underline.click();
+  await expect(body.locator('u')).toHaveText('Texto');
+  await page.getByRole('button', { name: 'Deshacer' }).click();
+  await expect(body.locator('u')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Rehacer' }).click();
+  await expect(body.locator('u')).toHaveText('Texto');
+  for (const name of ['Negrita', 'Cursiva', 'Tachado'])
+    await page.getByRole('button', { name, exact: true }).click();
+  await page.getByRole('button', { name: 'Enlace', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Dirección del enlace' }).fill('/carta/');
+  await page.getByRole('button', { name: 'Aplicar enlace' }).click();
+  await expect(body.locator('a')).toHaveAttribute('href', '/carta/');
+  await expect(body.locator('s')).toHaveText('Texto');
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  await expect(page.getByText(/Estos cambios todavía no son públicos/)).toBeVisible();
+  expect(workspace.published().body?.[0].children[0].marks).toEqual([]);
+  await page.reload();
+  await expect(body.locator('u')).toHaveText('Texto');
+  await page.getByRole('button', { name: 'Siguiente' }).click();
+  await expect(page.getByRole('heading', { name: 'Portada', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Siguiente' }).click();
+  await expect(
+    page.getByRole('article', { name: 'Vista previa de la entrada' }).locator('u'),
+  ).toHaveText('Texto');
+  const review = page.getByRole('article', { name: 'Vista previa de la entrada' });
+  await expect(review.getByRole('img', { name: 'Mesa preparada' })).toBeVisible();
+  await review.locator('img').evaluate((image: HTMLImageElement) => image.decode());
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true,
+    );
+    if (width !== 320)
+      await page.screenshot({
+        path: test.info().outputPath(`blog-revision-${width}.png`),
+        fullPage: true,
+      });
+  }
+  await page.getByRole('button', { name: /Publicar cambios/ }).click();
+  await resolveConfirmation(page, true);
+  await expect
+    .poll(
+      () => workspace.published().body?.[0].children.find((span) => span.text === 'Texto')?.marks,
+    )
+    .toEqual(expect.arrayContaining(['underline', 'strong', 'em', 'strike-through']));
+  expect(
+    workspace.published().body?.[0].children.find((span) => span.text === ' de ensayo')?.marks,
+  ).toEqual([]);
+  await test.info().attach('publicacion-portable-text', {
+    body: JSON.stringify(workspace.published()),
+    contentType: 'application/json',
+  });
+});
+
+test('el Blog guarda borradores incompletos y valida cada paso sin exigir SEO opcional', async ({
   page,
 }) => {
   await mockedWorkspace(page, false, true, true);
-  await page.goto('/content/post');
-  await expect(page.getByRole('link', { name: 'Blog', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Blog', exact: true })).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('listado-blog.png'), fullPage: true });
-  await page.getByText('Experiencias', { exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Añadir párrafo' })).toBeVisible();
-  await page.getByLabel('Subrayado', { exact: true }).check();
-  await expect(page.getByRole('button', { name: 'Deshacer' })).toBeEnabled();
-  await page.getByRole('button', { name: 'Deshacer' }).click();
-  await expect(page.getByLabel('Subrayado', { exact: true })).not.toBeChecked();
-  await page.getByRole('button', { name: 'Rehacer' }).click();
-  await expect(page.getByLabel('Subrayado', { exact: true })).toBeChecked();
+  await page.goto('/content/post/new');
+  const next = page.getByRole('button', { name: 'Siguiente' });
+  const title = page.getByRole('textbox', { name: 'Título de la entrada *' });
+  await next.click();
+  await expect(title).toHaveAttribute('aria-invalid', 'true');
+  await title.fill('Nueva entrada');
   await page.getByRole('button', { name: 'Guardar borrador' }).click();
-  await expect(page.getByLabel('Subrayado', { exact: true })).toBeChecked();
-  await page.screenshot({ path: test.info().outputPath('editor-blog.png'), fullPage: true });
-  await page.setViewportSize({ width: 390, height: 844 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect(page).toHaveURL(/post\/new-generated$/);
+  await page.reload();
+  await expect(title).toHaveValue('Nueva entrada');
+  await page.getByRole('textbox', { name: 'Resumen *' }).fill('Resumen editorial');
+  const body = page.getByRole('textbox', { name: 'Contenido de la entrada *' });
+  await body.fill('Escribimos la entrada después de guardar');
+  await next.click();
+  await expect(page.getByRole('heading', { name: 'Portada', exact: true })).toBeVisible();
+  await next.click();
+  await expect(page.locator('.editorial-field-error')).toBeVisible();
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  await expect(page.getByText(/Estos cambios todavía no son públicos/)).toBeVisible();
 });
 
 test('Administración recupera un borrado parcial de sus checkpoints y usa un selector', async ({
